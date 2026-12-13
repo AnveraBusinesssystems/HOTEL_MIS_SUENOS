@@ -1,6 +1,6 @@
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
 const digest=s=>createHash('sha256').update(s).digest()
-export const configured=()=>typeof process.env.HMS_SITE_PASSWORD==='string'&&process.env.HMS_SITE_PASSWORD.length>=16
+export const configured=()=>typeof process.env.HMS_SITE_PASSWORD==='string'&&process.env.HMS_SITE_PASSWORD.length>=4
 export const checkPassword=value=>configured()&&typeof value==='string'&&timingSafeEqual(digest(value),digest(process.env.HMS_SITE_PASSWORD))
 const sign=body=>createHmac('sha256',process.env.HMS_SITE_PASSWORD).update(body).digest('base64url')
 const cookieName='__Host-hms_session'
