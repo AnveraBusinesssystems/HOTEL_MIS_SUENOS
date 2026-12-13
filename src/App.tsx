@@ -72,6 +72,7 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [summaryConnection, setSummaryConnection] = useState<'checking' | 'connected' | 'failed' | 'disabled'>('checking')
   const [summaryError, setSummaryError] = useState('')
+  const [summaryKey, setSummaryKey] = useState('')
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [indicatorsLoading, setIndicatorsLoading] = useState(false)
   const [inventoryLoaded, setInventoryLoaded] = useState(false)
@@ -118,6 +119,7 @@ function App() {
       reservations: current.reservations,
     } : next)
     setLoading(false)
+    return connected
   }
 
   const loadInventory = async (refresh = false) => {
@@ -297,7 +299,7 @@ function App() {
   }
 
   const loadRms = async (refresh = false) => {
-    if (!hotelService.isConfigured || rmsLoading) return false
+    if (!hotelService.legacyConfigured || rmsLoading) return false
     setRmsLoading(true)
     try {
       const payload = await hotelService.getRms(refresh)
@@ -330,7 +332,7 @@ function App() {
   }
 
   const loadIndicators = async (includeMonthly = false) => {
-    if (!hotelService.isConfigured || indicatorsLoading) return false
+    if (!hotelService.legacyConfigured || indicatorsLoading) return false
     setIndicatorsLoading(true)
     try {
       const indicators = await hotelService.getIndicators(includeMonthly)
@@ -415,6 +417,8 @@ function App() {
       setCashLoaded(false)
       setCashReady(false)
       setOperationReady(false)
+      hotelService.clearSummaryAccessKey()
+      setSummaryKey('')
       setSessionUser(null)
     }
     const scheduleExpiration = (lastActivity: number) => {
@@ -539,7 +543,7 @@ function App() {
   if (!sessionUser) return <LoginScreen onLogin={() => { localStorage.setItem(AUTH_STORAGE_KEY, 'true'); localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now())); setSessionUser(DEMO_SESSION_USER) }}/>
   if (loading || !data) return <div className="system-loading"><span>HOTEL MIS SUEÑOS</span><small>Preparando análisis RMS…</small></div>
 
-  const signOut = () => { localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
+  const signOut = () => { hotelService.clearSummaryAccessKey(); setSummaryKey(''); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
 
   const refreshActivePage = async () => {
     if (active === 'Inventario' && hotelService.canReadPrivate) {
@@ -557,12 +561,12 @@ function App() {
       setToast(updated ? 'Operación diaria actualizada' : 'No se pudo actualizar Operación diaria')
       return
     }
-    if (active === 'RMS / Tarifas' && hotelService.isConfigured) {
+    if (active === 'RMS / Tarifas' && hotelService.legacyConfigured) {
       const updated = await loadRms(true)
       setToast(updated ? 'Calendario RMS actualizado' : 'No se pudo actualizar RMS')
       return
     }
-    if (active === 'Indicadores' && hotelService.isConfigured) {
+    if (active === 'Indicadores' && hotelService.legacyConfigured) {
       const updated = await loadIndicators(true)
       setToast(updated ? 'Indicadores actualizados' : 'No se pudieron actualizar los indicadores')
       return
@@ -573,18 +577,18 @@ function App() {
       return
     }
     if (!hotelService.isConfigured) {
-      setToast('No hay un endpoint Apps Script configurado')
+      setToast('Resumen no habilitado')
       return
     }
-    await load()
-    setToast(summaryConnection === 'failed' ? 'No se pudo conectar a Apps Script' : 'Conexión consultada; revisa el estado')
+    const connected = await load()
+    setToast(connected ? 'Resumen actualizado' : 'No se pudo conectar a Google Sheets')
   }
 
   return <div className={`app-shell ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">MS</div><div className="brand-copy"><strong>MIS SUEÑOS</strong><span>HOLBOX · RMS</span><small className="build-tag">BUILD 1.17.0</small></div><button className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Cerrar menú"><X size={20}/></button></div>
       <button className="collapse-btn" onClick={() => setCollapsed(value => !value)} aria-label="Contraer navegación"><Menu size={18}/></button>
-      <nav>{menu.filter(([label]) => pagesByRole[role].includes(label)).map(([label, Icon, enabled]) => <button key={label} disabled={!enabled} className={active === label ? 'active' : ''} onClick={() => { if (enabled) { setActive(label as ActivePage); setMobileNavOpen(false) } }}><Icon size={18}/><span>{label === 'Resumen' ? 'Resumen · TEST' : label}</span>{!enabled && <em>PRÓX.</em>}</button>)}</nav>
+      <nav>{menu.filter(([label]) => pagesByRole[role].includes(label)).map(([label, Icon, enabled]) => <button key={label} disabled={!enabled} className={active === label ? 'active' : ''} onClick={() => { if (enabled) { setActive(label as ActivePage); setMobileNavOpen(false) } }}><Icon size={18}/><span>{label}</span>{!enabled && <em>PRÓX.</em>}</button>)}</nav>
       <div className="property-meta"><span>PROPIEDAD</span><strong>17 habitaciones</strong><small>Isla Holbox · Q. Roo</small></div>
       <div className="mobile-nav-footer"><span>Sesión de</span><strong>{sessionUser.name}</strong><small>{role}</small><button onClick={signOut}>Cerrar sesión</button></div>
     </aside>
@@ -594,7 +598,7 @@ function App() {
       <header className="topbar">
         <div className="topbar-leading"><button className="mobile-menu-button" onClick={() => setMobileNavOpen(true)} aria-label="Abrir menú" aria-expanded={mobileNavOpen}><Menu size={20}/></button><strong className="topbar-title">Panel interno · RMS</strong><strong className="mobile-page-title">{active}</strong></div>
         <div className="topbar-right">
-          <span className="updated">{summaryConnection === 'connected' ? `Resumen conectado · ${new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit' }).format(new Date(data.generatedAt))}` : summaryConnection === 'checking' ? 'Consultando Apps Script…' : summaryConnection === 'failed' ? 'No se pudo conectar · Reintenta' : 'Sin conexión Apps Script'}</span>
+          <span className="updated">{summaryConnection === 'connected' ? `Resumen conectado · ${new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit' }).format(new Date(data.generatedAt))}` : summaryConnection === 'checking' ? 'Consultando Google Sheets…' : summaryConnection === 'failed' ? 'No se pudo conectar · Reintenta' : 'Resumen no conectado'}</span>
           <button className="icon-button" onClick={() => void refreshActivePage()} disabled={loading || indicatorsLoading || reservationsLoading || rmsLoading || operationLoading || cashLoading || inventoryLoading} title="Actualizar datos"><RefreshCw size={16}/></button>
           {pagesByRole[role].includes('RMS / Tarifas') && <div className="notification-wrap"><button className="icon-button" onClick={() => setNotificationsOpen(value => !value)} aria-label="Notificaciones"><Bell size={16}/>{data.alerts.length > 0 && <i>{data.alerts.length}</i>}</button>{notificationsOpen && <div className="notification-popover"><header><b>Alertas RMS</b><button onClick={() => setNotificationsOpen(false)} aria-label="Cerrar">×</button></header>{data.alerts.length ? data.alerts.map(alert => <button key={alert.id} onClick={() => { setNotificationsOpen(false); openRms(alert.recommendationId) }}><b>{alert.title}</b><span>{alert.message}</span></button>) : <p className="notification-empty">Sin alertas</p>}</div>}</div>}
           <div className="session-identity" aria-label={`Sesión de ${sessionUser.name}, rol ${role}`}><span className="session-avatar" aria-hidden="true">{sessionUser.name.split(' ').map(part => part[0]).slice(0, 2).join('')}</span><span className="session-copy"><b>{sessionUser.name}</b><small>{role}</small></span></div>
@@ -602,8 +606,9 @@ function App() {
         </div>
       </header>
 
-      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores y RMS consultan Google Sheets. Reservas, huéspedes, Caja, Inventario, Personal y todas las escrituras continúan protegidas.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba que el despliegue de Apps Script esté disponible y configurado.') : summaryConnection === 'checking' ? 'Solicitando datos reales de Resumen a Google Apps Script.' : 'El endpoint de Google Apps Script no está disponible.'}</span></div>
+      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen consulta Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
+      {active === 'Resumen' && summaryConnection !== 'connected' && <form className="panel" onSubmit={event => { event.preventDefault(); hotelService.setSummaryAccessKey(summaryKey); setSummaryKey(''); void load() }}><label htmlFor="summary-access">Clave temporal de acceso a Resumen</label><input id="summary-access" type="password" autoComplete="off" value={summaryKey} onChange={event => setSummaryKey(event.target.value)} required/><button disabled={loading} type="submit">Conectar Google Sheets</button></form>}
       {active === 'Resumen' && <SummaryView data={data} role={role} onOpenRms={openRms}/>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && <RatesView data={data} initialRecommendationId={selectedRecommendationId} onNotify={setToast}/>}

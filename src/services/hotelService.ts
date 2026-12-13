@@ -12,6 +12,9 @@ import { summaryService } from './summaryService'
 
 export const hotelService = {
   isConfigured: summaryService.isConfigured,
+  legacyConfigured: apiClient.isConfigured,
+  setSummaryAccessKey: summaryService.setAccessKey,
+  clearSummaryAccessKey: summaryService.clearAccessKey,
   canReadPrivate: apiClient.canReadPrivate,
   canWrite: apiClient.canWrite,
 

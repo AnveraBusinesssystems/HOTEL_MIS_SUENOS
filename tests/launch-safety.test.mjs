@@ -13,7 +13,7 @@ const integration = file('src/services/staffIntegration.ts')
 
 test('client permits aggregate live reads but protects private reads and all writes', () => {
   assert.match(client, /const serverAuthenticated = false/)
-  assert.match(client, /aggregateReadActions = new Set\(\['summary.get', 'indicators.get', 'rms.get'\]\)/)
+  assert.match(client, /aggregateReadActions = new Set\(\['indicators.get', 'rms.get'\]\)/)
   assert.match(client, /if \(!aggregateReadActions.has\(action\)\)/)
   assert.match(client, /script\.src = url\.toString\(\)/)
   assert.match(client, /script\.onload/)

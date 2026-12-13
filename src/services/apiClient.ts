@@ -5,7 +5,7 @@ const appsScriptUrl = (import.meta.env.VITE_APPS_SCRIPT_URL ?? '').trim()
 // cannot read those redirects cross-origin. The read-only GET endpoint returns
 // JSONP to an explicitly allowlisted script callback.
 const serverAuthenticated = false
-const aggregateReadActions = new Set(['summary.get', 'indicators.get', 'rms.get'])
+const aggregateReadActions = new Set(['indicators.get', 'rms.get'])
 const JSONP_TIMEOUT_MS = 30_000
 let requestSequence = 0
 
@@ -84,7 +84,7 @@ export const apiClient = {
 
     if (!serverAuthenticated) {
       if (!aggregateReadActions.has(action)) {
-        throw new Error('Acción protegida: solo Resumen, Indicadores y RMS permiten lectura temporal sin sesión verificada.')
+        throw new Error('Acción protegida: solo Indicadores y RMS permiten lectura temporal sin sesión verificada.')
       }
       return readAggregate<T>(action, payload)
     }
