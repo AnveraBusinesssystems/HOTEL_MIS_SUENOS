@@ -322,7 +322,7 @@ function App() {
   }
 
   const loadReservations = async (refresh = false) => {
-    if (!hotelService.canReadPrivate || reservationsLoading) return false
+    if (reservationsLoading) return false
     setReservationsLoading(true)
     try {
       const payload = await hotelService.getReservations(refresh)
@@ -390,7 +390,7 @@ function App() {
     }
   }, [active, data, operationLoaded, operationLoading])
   useEffect(() => {
-    if ((active === 'Reservas' || active === 'Operación diaria' || active === 'Caja') && data && !reservationsLoaded && !reservationsLoading) {
+    if (active === 'Reservas' && data && !reservationsLoaded && !reservationsLoading) {
       void loadReservations()
     }
   }, [active, data, reservationsLoaded, reservationsLoading])
@@ -579,7 +579,7 @@ function App() {
       setToast(updated ? 'Indicadores actualizados' : 'No se pudieron actualizar los indicadores')
       return
     }
-    if (active === 'Reservas' && hotelService.canReadPrivate) {
+    if (active === 'Reservas') {
       const updated = await loadReservations(true)
       setToast(updated ? 'Reservas actualizadas' : 'No se pudieron actualizar las reservas')
       return
