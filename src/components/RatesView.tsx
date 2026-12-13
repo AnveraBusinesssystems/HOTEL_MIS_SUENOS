@@ -67,7 +67,7 @@ export function RatesView({ data, initialRecommendationId, onNotify }: Props) {
 
   return <div className="page rms-page">
     <section className="page-heading">
-      <div><p className="eyebrow">REVENUE MANAGEMENT</p><h1>RMS / Tarifas</h1><p>Vista de ocupación por tipo de habitación y fecha. Las tarifas se conectarán después.</p></div>
+      <div><p className="eyebrow">REVENUE MANAGEMENT</p><h1>RMS / Tarifas</h1><p>Vista de ocupación por tipo de habitación y fecha. Las tarifas y recomendaciones requieren conectar el motor de precios.</p></div>
       <div className="page-heading-actions">
         <span className="simulation-label">{hasRealRates ? 'TARIFAS DISPONIBLES' : visible.length ? 'OCUPACIÓN CONECTADA · TARIFAS PENDIENTES' : 'SIN DATOS CONECTADOS'}</span>
         <button className="cloudbeds-action" onClick={() => setPublishOpen(true)} disabled={!hasRealRates}><CloudUpload size={15}/> Publicar en Cloudbeds</button>
@@ -97,7 +97,7 @@ export function RatesView({ data, initialRecommendationId, onNotify }: Props) {
             <MatrixRow key={code} roomCode={code} dates={dates} lookup={lookup} cellValue={cellValue} onSelect={setSelected}/>,
           )}
         </div>
-      </div> : <div className="empty-panel-state chart-empty">Las fechas y ocupación aparecerán al conectar Apps Script.</div>}
+      </div> : <div className="empty-panel-state chart-empty">Sin datos del calendario. Actualiza para consultar Google Sheets.</div>}
       <footer className="matrix-help">Selecciona una celda para ver detalles. Los precios vigentes, pickup y recomendaciones requieren fuentes adicionales.</footer>
     </section>
 
