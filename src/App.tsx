@@ -74,6 +74,7 @@ function App() {
   const [summaryError, setSummaryError] = useState('')
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [indicatorsLoading, setIndicatorsLoading] = useState(false)
+  const [indicatorsError, setIndicatorsError] = useState('')
   const [inventoryLoaded, setInventoryLoaded] = useState(false)
   const [inventoryReady, setInventoryReady] = useState(false)
   const [inventoryLoading, setInventoryLoading] = useState(false)
@@ -332,8 +333,9 @@ function App() {
   }
 
   const loadIndicators = async (includeMonthly = false) => {
-    if (!hotelService.legacyConfigured || indicatorsLoading) return false
+    if (indicatorsLoading) return false
     setIndicatorsLoading(true)
+    setIndicatorsError('')
     try {
       const indicators = await hotelService.getIndicators(includeMonthly)
       setData(current => current ? {
@@ -344,6 +346,7 @@ function App() {
       setIndicatorsLoaded(true)
       return true
     } catch (error) {
+      setIndicatorsError(error instanceof Error ? error.message : 'No se pudieron cargar Indicadores.')
       console.warn('No fue posible cargar Indicadores; se conservan los datos actuales.', error)
       setIndicatorsLoaded(true)
       return false
@@ -565,7 +568,7 @@ function App() {
       setToast(updated ? 'Calendario RMS actualizado' : 'No se pudo actualizar RMS')
       return
     }
-    if (active === 'Indicadores' && hotelService.legacyConfigured) {
+    if (active === 'Indicadores') {
       const updated = await loadIndicators(true)
       setToast(updated ? 'Indicadores actualizados' : 'No se pudieron actualizar los indicadores')
       return
@@ -605,9 +608,10 @@ function App() {
         </div>
       </header>
 
-      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen consulta Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
+      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen e Indicadores consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
       {active === 'Resumen' && <SummaryView data={data} role={role} onOpenRms={openRms}/>}
+      {active === 'Indicadores' && indicatorsError && <div className="system-demo-banner" role="alert">{indicatorsError} · Usa Actualizar para reintentar.</div>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && <RatesView data={data} initialRecommendationId={selectedRecommendationId} onNotify={setToast}/>}
       {active === 'Reservas' && <ReservationsView
