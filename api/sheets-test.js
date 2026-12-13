@@ -6,6 +6,7 @@ export default async function handler(req,res) {
   try {
     const {GCP_PROJECT_NUMBER:n,GCP_WORKLOAD_IDENTITY_POOL_ID:p,GCP_WORKLOAD_IDENTITY_PROVIDER_ID:i,GCP_SERVICE_ACCOUNT_EMAIL:e,GOOGLE_SPREADSHEET_ID:id}=process.env
     if(!n||!p||!i||!e||!id) throw Error()
+    if(!/^[A-Za-z0-9_-]+$/.test(id.trim())) return res.status(503).json({ok:false,stage,reason:'INVALID_SPREADSHEET_ID_FORMAT'})
     stage='vercel_oidc'
     const token=req.headers['x-vercel-oidc-token']||process.env.VERCEL_OIDC_TOKEN
     if(typeof token!=='string'||!token) throw Error()
@@ -20,10 +21,16 @@ export default async function handler(req,res) {
     const access=(await iam.json()).accessToken
     if(!access) throw Error()
     stage='sheets_read'
-    const url=new URL('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id)+'/values:batchGet')
+    const url=new URL('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id.trim())+'/values:batchGet')
     for(const range of ['INDICADORES!A6:E7','OPERACION_DIARIA!A6:E7']) url.searchParams.append('ranges',range)
     const response=await fetch(url,{headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(10000)})
-    if(!response.ok) throw Error()
+    if(!response.ok) {
+      const body=await response.json().catch(()=>({}))
+      const reasons=[...(body.error?.details??[]).map(x=>x.reason),...(body.error?.errors??[]).map(x=>x.reason)]
+      const reason=reasons.find(x=>typeof x==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(x))
+      const status=body.error?.status
+      return res.status(503).json({ok:false,stage,httpStatus:response.status,googleStatus:typeof status==='string'&&/^[A-Z_]{1,80}$/.test(status)?status:undefined,reason})
+    }
     stage='sheet_schema'
     const data=await response.json()
     if(data.valueRanges?.[0]?.values?.[0]?.[0]!=='Mes'||data.valueRanges?.[1]?.values?.[0]?.[0]!=='Fecha') throw Error()
