@@ -122,8 +122,8 @@ export interface RoomMonthlyPerformance {
   revenue: number
 }
 
-export type ReservationStatus = 'Confirmada' | 'Hospedado' | 'Salida' | 'Cancelada' | 'No show'
-export type ReservationChannel = 'Directa' | 'Booking.com' | 'Expedia' | 'Cloudbeds' | 'Walk-in'
+export type ReservationStatus = 'Confirmada' | 'Hospedado' | 'Salida' | 'Cancelada' | 'No show' | 'Desconocido'
+export type ReservationChannel = string
 
 export interface ReservationNight {
   date: string
@@ -148,6 +148,15 @@ export interface Reservation {
   paid: number
   paymentKnown?: boolean
   multiRoom?: boolean
+  roomTypes?: RoomCode[]
+  roomBreakdown?: { code: RoomCode; count: number }[]
+  roomCount?: number
+  assignedRooms?: string[]
+  roomRevenue?: number | null
+  taxes?: number | null
+  extras?: number | null
+  sourceBalance?: number | null
+  totalKnown?: boolean
   createdAt: string
   notes: string
   cleaningRequested: boolean
