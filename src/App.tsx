@@ -86,6 +86,8 @@ function App() {
   const [operationLoading, setOperationLoading] = useState(false)
   const [rmsLoaded, setRmsLoaded] = useState(false)
   const [rmsLoading, setRmsLoading] = useState(false)
+  const [rmsError, setRmsError] = useState('')
+  const [rmsUnresolved, setRmsUnresolved] = useState(0)
   const [reservationsLoaded, setReservationsLoaded] = useState(false)
   const [reservationsLoading, setReservationsLoading] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -300,14 +302,18 @@ function App() {
   }
 
   const loadRms = async (refresh = false) => {
-    if (!hotelService.legacyConfigured || rmsLoading) return false
+    if (rmsLoading) return false
     setRmsLoading(true)
+    setRmsError('')
     try {
       const payload = await hotelService.getRms(refresh)
       setData(current => current ? { ...current, rmsCalendar: payload.calendar } : current)
+      setRmsUnresolved(payload.reservationsWithoutCategory)
       setRmsLoaded(true)
       return true
     } catch (error) {
+      setRmsError(error instanceof Error ? error.message : 'No se pudo cargar RMS.')
+      setRmsLoaded(true)
       console.warn('No fue posible cargar RMS; se conservan los datos actuales.', error)
       return false
     } finally {
@@ -563,7 +569,7 @@ function App() {
       setToast(updated ? 'Operación diaria actualizada' : 'No se pudo actualizar Operación diaria')
       return
     }
-    if (active === 'RMS / Tarifas' && hotelService.legacyConfigured) {
+    if (active === 'RMS / Tarifas') {
       const updated = await loadRms(true)
       setToast(updated ? 'Calendario RMS actualizado' : 'No se pudo actualizar RMS')
       return
@@ -608,11 +614,13 @@ function App() {
         </div>
       </header>
 
-      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen e Indicadores consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
+      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores y RMS consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
       {active === 'Resumen' && <SummaryView data={data} role={role} onOpenRms={openRms}/>}
       {active === 'Indicadores' && indicatorsError && <div className="system-demo-banner" role="alert">{indicatorsError} · Usa Actualizar para reintentar.</div>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
+      {active === 'RMS / Tarifas' && rmsError && <div className="system-demo-banner" role="alert">{rmsError} · Usa Actualizar para reintentar.</div>}
+      {active === 'RMS / Tarifas' && !rmsError && rmsUnresolved > 0 && <div className="system-demo-banner" role="alert">{rmsUnresolved} reservas sin categoría resuelta. La ocupación por tipo puede estar incompleta.</div>}
       {active === 'RMS / Tarifas' && <RatesView data={data} initialRecommendationId={selectedRecommendationId} onNotify={setToast}/>}
       {active === 'Reservas' && <ReservationsView
         reservations={data.reservations} onChange={updateReservations}
