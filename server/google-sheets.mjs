@@ -1,6 +1,7 @@
 // Shared, server-only OIDC client. No permanent Google key.
-export async function readSheets(req,ranges) {
-  const {GCP_PROJECT_NUMBER:n,GCP_WORKLOAD_IDENTITY_POOL_ID:p,GCP_WORKLOAD_IDENTITY_PROVIDER_ID:i,GCP_SERVICE_ACCOUNT_EMAIL:e,GOOGLE_SPREADSHEET_ID:id}=process.env
+export async function readSheets(req,ranges,spreadsheetId=process.env.GOOGLE_SPREADSHEET_ID) {
+  const {GCP_PROJECT_NUMBER:n,GCP_WORKLOAD_IDENTITY_POOL_ID:p,GCP_WORKLOAD_IDENTITY_PROVIDER_ID:i,GCP_SERVICE_ACCOUNT_EMAIL:e}=process.env
+  const id=spreadsheetId
   if(!n||!p||!i||!e||!id||!/^[A-Za-z0-9_-]+$/.test(id.trim())) throw Error('configuration')
   const token=req.headers['x-vercel-oidc-token']||process.env.VERCEL_OIDC_TOKEN
   if(typeof token!=='string'||!token) throw Error('vercel_oidc')
