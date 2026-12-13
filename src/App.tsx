@@ -72,7 +72,6 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [summaryConnection, setSummaryConnection] = useState<'checking' | 'connected' | 'failed' | 'disabled'>('checking')
   const [summaryError, setSummaryError] = useState('')
-  const [summaryKey, setSummaryKey] = useState('')
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [indicatorsLoading, setIndicatorsLoading] = useState(false)
   const [inventoryLoaded, setInventoryLoaded] = useState(false)
@@ -101,6 +100,7 @@ function App() {
     const { dashboard: next, connected, error } = await hotelService.getDashboardWithStatus()
     setSummaryConnection(connected ? 'connected' : hotelService.isConfigured ? 'failed' : 'disabled')
     setSummaryError(error || '')
+    if (!connected && error?.includes('Sesión no válida')) { localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setSessionUser(null); setLoading(false); return false }
     setData(current => current ? {
       ...next,
       roomPerformance: current.roomPerformance,
@@ -417,8 +417,7 @@ function App() {
       setCashLoaded(false)
       setCashReady(false)
       setOperationReady(false)
-      hotelService.clearSummaryAccessKey()
-      setSummaryKey('')
+      void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' })
       setSessionUser(null)
     }
     const scheduleExpiration = (lastActivity: number) => {
@@ -543,7 +542,7 @@ function App() {
   if (!sessionUser) return <LoginScreen onLogin={() => { localStorage.setItem(AUTH_STORAGE_KEY, 'true'); localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now())); setSessionUser(DEMO_SESSION_USER) }}/>
   if (loading || !data) return <div className="system-loading"><span>HOTEL MIS SUEÑOS</span><small>Preparando análisis RMS…</small></div>
 
-  const signOut = () => { hotelService.clearSummaryAccessKey(); setSummaryKey(''); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
+  const signOut = () => { void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
 
   const refreshActivePage = async () => {
     if (active === 'Inventario' && hotelService.canReadPrivate) {
@@ -608,7 +607,6 @@ function App() {
 
       <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen consulta Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
-      {active === 'Resumen' && summaryConnection !== 'connected' && <form className="panel" onSubmit={event => { event.preventDefault(); hotelService.setSummaryAccessKey(summaryKey); setSummaryKey(''); void load() }}><label htmlFor="summary-access">Clave temporal de acceso a Resumen</label><input id="summary-access" type="password" autoComplete="off" value={summaryKey} onChange={event => setSummaryKey(event.target.value)} required/><button disabled={loading} type="submit">Conectar Google Sheets</button></form>}
       {active === 'Resumen' && <SummaryView data={data} role={role} onOpenRms={openRms}/>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && <RatesView data={data} initialRecommendationId={selectedRecommendationId} onNotify={setToast}/>}
@@ -665,14 +663,21 @@ function App() {
 function LoginScreen({ onLogin }: { onLogin: () => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const submit = (event: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false)
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (password === '1010') { setError(''); onLogin(); return }
-    setError('Contraseña incorrecta')
+    if (submitting) return
+    setSubmitting(true)
+    try {
+      const response = await fetch('/api/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+      const result = await response.json()
+      if (!response.ok || !result.ok) { setError(result.error || 'No se pudo iniciar sesión'); return }
+      setError(''); setPassword(''); onLogin()
+    } catch { setError('No se pudo conectar al servidor') } finally { setSubmitting(false) }
   }
   return <div className="login-shell">
     <section className="login-brand-panel"><div className="login-monogram">MS</div><small className="login-version">BUILD 1.17.0</small><p>ISLA HOLBOX · QUINTANA ROO</p><h1>Hotel Mis Sueños</h1><span>Sistema interno de operación y revenue management</span><div className="login-property-line"><b>17</b><small>habitaciones</small></div></section>
-    <section className="login-form-panel"><form className="login-form" onSubmit={submit}><p className="eyebrow">ACCESO INTERNO</p><h2>Bienvenido</h2><p className="login-copy">Ingresa la clave temporal para acceder al panel administrativo.</p><label htmlFor="password">Contraseña</label><input id="password" autoFocus type="password" inputMode="numeric" value={password} onChange={event => setPassword(event.target.value)} placeholder="••••"/>{error && <div className="login-error">{error}</div>}<button type="submit">Entrar al sistema</button><small className="demo-note">Acceso temporal de demostración · No sustituye autenticación real</small></form></section>
+    <section className="login-form-panel"><form className="login-form" onSubmit={submit}><p className="eyebrow">ACCESO INTERNO</p><h2>Bienvenido</h2><p className="login-copy">Ingresa la clave temporal para acceder al panel administrativo.</p><label htmlFor="password">Contraseña</label><input id="password" autoFocus type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Contraseña"/>{error && <div className="login-error">{error}</div>}<button type="submit" disabled={submitting}>{submitting ? "Conectando…" : "Entrar al sistema"}</button><small className="demo-note">Acceso interno · Permisos por usuario pendientes</small></form></section>
   </div>
 }
 
