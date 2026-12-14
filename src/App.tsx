@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { IndicatorsView, SummaryView } from './components/DashboardViews'
 import { CashView } from './components/CashView'
+import { CashflowView } from './components/CashflowView'
 import { OperationsView } from './components/OperationsView'
 import { RatesView } from './components/RatesView'
 import { ReservationsView } from './components/ReservationsView'
@@ -67,6 +68,7 @@ const pagesByRole: Record<Role, ActivePage[]> = {
 function App() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [active, setActive] = useState<ActivePage>('Resumen')
+  const [cashflowPeriod, setCashflowPeriod] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -561,7 +563,7 @@ function App() {
   if (!sessionUser) return <LoginScreen onLogin={() => { localStorage.setItem(AUTH_STORAGE_KEY, 'true'); localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now())); setSessionUser(DEMO_SESSION_USER) }}/>
   if (loading || !data) return <div className="system-loading"><span>HOTEL MIS SUEÑOS</span><small>Preparando análisis RMS…</small></div>
 
-  const signOut = () => { void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
+  const signOut = () => { setCashflowPeriod(null); void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
 
   const syncDatabase = async () => {
     if (syncLock.current) return
@@ -631,7 +633,7 @@ function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">MS</div><div className="brand-copy"><strong>MIS SUEÑOS</strong><span>HOLBOX · RMS</span><small className="build-tag">BUILD 1.17.0</small></div><button className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Cerrar menú"><X size={20}/></button></div>
       <button className="collapse-btn" onClick={() => setCollapsed(value => !value)} aria-label="Contraer navegación"><Menu size={18}/></button>
-      <nav>{menu.filter(([label]) => pagesByRole[role].includes(label)).map(([label, Icon, enabled]) => <button key={label} disabled={!enabled} className={active === label ? 'active' : ''} onClick={() => { if (enabled) { setActive(label as ActivePage); setMobileNavOpen(false) } }}><Icon size={18}/><span>{label}</span>{!enabled && <em>PRÓX.</em>}</button>)}</nav>
+      <nav>{menu.filter(([label]) => pagesByRole[role].includes(label)).map(([label, Icon, enabled]) => <button key={label} disabled={!enabled} className={active === label ? 'active' : ''} onClick={() => { if (enabled) { setCashflowPeriod(null); setActive(label as ActivePage); setMobileNavOpen(false) } }}><Icon size={18}/><span>{label}</span>{!enabled && <em>PRÓX.</em>}</button>)}</nav>
       <div className="property-meta"><span>PROPIEDAD</span><strong>17 habitaciones</strong><small>Isla Holbox · Q. Roo</small></div>
       <div className="mobile-nav-footer"><span>Sesión de</span><strong>{sessionUser.name}</strong><small>{role}</small><button onClick={signOut}>Cerrar sesión</button></div>
     </aside>
@@ -651,7 +653,8 @@ function App() {
 
       <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores y RMS consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
-      {active === 'Resumen' && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms}/></>}
+      {active === 'Resumen' && cashflowPeriod && ['Dueño','Gerencia','Administración'].includes(role) && <CashflowView period={cashflowPeriod} onBack={() => setCashflowPeriod(null)}/>}
+      {active === 'Resumen' && !cashflowPeriod && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms} onOpenCashflow={setCashflowPeriod}/></>}
       {active === 'Indicadores' && indicatorsError && <div className="system-demo-banner" role="alert">{indicatorsError} · Usa Actualizar para reintentar.</div>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && rmsError && <div className="system-demo-banner" role="alert">{rmsError} · Usa Actualizar para reintentar.</div>}
