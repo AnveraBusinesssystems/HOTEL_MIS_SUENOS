@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { money, percent } from '../utils'
+import './CashflowView.css'
+
+type Amounts = {
+ reservations:number; revenue:number; taxes:number; gross:number; modeledRevenue:number; modeledGross:number;
+ commission:number; commissionVat:number; withheldVat:number; withheldIsr:number; withheldOther:number;
+ withheldCommission:number; collect:number; reserveCommission:number; reserveTax:number; available:number;
+ unmodeledRevenue:number; unmodeledGross:number; review:number
+}
+type Channel = Amounts & {name:string}
+type Snapshot = { period:string; channels:Channel[]; totals:Amounts; summaryRevenue:number|null; delta:number|null; generatedAt:string }
+const description:Record<string,string> = {
+ Expedia:'Cobro después de retenciones; factura de comisión e IVA pendiente de apartar.',
+ Agoda:'Comisión descontada (22% de la tarifa base); impuestos recibidos se apartan.',
+ Airbnb:'Escenario provisional: comisión 16% e IVA 16% de tarifa base descontados; otras retenciones por confirmar.',
+ Directo:'Sin comisión OTA. Apartar impuestos registrados. Revisar origen de reservas ingresadas manualmente.',
+ Booking:'Reservas existentes; condiciones de liquidación sin verificar.',
+ Otros:'Canal sin condiciones de liquidación verificadas.'
+}
+const mx=(v:number)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:2}).format(v)
+export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
+ const [snapshot,setSnapshot]=useState<Snapshot|null>(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const [revision,setRevision]=useState(0)
+ useEffect(()=>{
+  const controller=new AbortController()
+  setLoading(true);setError('')
+  fetch('/api/cashflow?period='+encodeURIComponent(period),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
+   .then(async response=>{if(!response.headers.get('content-type')?.includes('application/json'))throw Error('El servidor no devolvió datos válidos.');const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error?.message||'Error de Cashflow');return result.data as Snapshot})
+   .then(value=>{if(!controller.signal.aborted)setSnapshot(value)})
+   .catch(e=>{if(!controller.signal.aborted){setSnapshot(null);setError(e instanceof Error?e.message:'Error de conexión')}})
+   .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+  return ()=>controller.abort()
+ },[period,revision])
+ const title=new Intl.DateTimeFormat('es-MX',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'))
+ const t=snapshot?.totals
+ return <div className="page cashflow-page">
+  <section className="page-heading"><div><button className="cashflow-back" onClick={onBack}><ArrowLeft size={15}/> Volver a Resumen</button><p className="eyebrow">TESORERÍA · PREVISIÓN</p><h1>Cashflow de ingresos</h1><p>{title} · Reservas del mes por fecha de estancia, no depósitos bancarios.</p></div><button className="cashflow-refresh" disabled={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={15}/> {loading?'Consultando…':'Actualizar'}</button></section>
+  {error&&<div className="system-demo-banner" role="alert">{error}</div>}
+  {loading&&<div className="panel empty-panel-state" role="status">Calculando liquidaciones por canal…</div>}
+  {!loading&&snapshot&&t&&<>
+   <div className="cashflow-kpis">
+    <article><span>Ingreso de habitaciones</span><strong>{money(t.revenue)}</strong><small>Igual a Resumen, por noches del mes</small></article>
+    <article><span>Importe total registrado</span><strong>{money(t.gross)}</strong><small>Incluye impuestos y extras registrados</small></article>
+    <article><span>Cobro esperado modelado</span><strong>{money(t.collect)}</strong><small>No incluye importes sin conciliar</small></article>
+    <article><span>Apartar para comisiones</span><strong>{money(t.reserveCommission)}</strong><small>Facturas OTA posteriores</small></article>
+    <article><span>Apartar para impuestos</span><strong>{money(t.reserveTax)}</strong><small>Impuestos recibidos no retenidos</small></article>
+    <article className="cashflow-net"><span>Disponible estimado</span><strong>{money(t.available)}</strong><small>Antes de gastos operativos</small></article>
+   </div>
+   <article className="panel cashflow-notice"><header><div><span>CONTROL DE CONCILIACIÓN</span><h2>Estimaciones, no cobros verificados</h2></div></header><p>{money(t.unmodeledRevenue)} de ingreso base y {money(t.unmodeledGross)} de importe total requieren conciliación ({t.review} reservas). Los totales de cobro, comisiones, retenciones y disponible incluyen solo las reservas modeladas. Airbnb es provisional; Directo puede contener reservas OTA manuales. No se calcula una obligación fiscal definitiva.</p>{snapshot.delta!==null&&Math.abs(snapshot.delta)>.05&&<p role="alert">Diferencia con Resumen: {mx(snapshot.delta)}. Verificar periodos y estados.</p>}</article>
+   <article className="panel"><header><div><span>ORIGEN DE INGRESOS</span><h2>Distribución por canal</h2></div></header><div className="cashflow-bars">{snapshot.channels.filter(c=>c.reservations).map(c=><div key={c.name}><div className="cashflow-bar-label"><b>{c.name}</b><span>{mx(c.revenue)} · {percent(t.revenue?c.revenue/t.revenue*100:0,2)}</span></div><div className="cashflow-track"><i style={{width:(t.revenue?Math.max(0,c.revenue/t.revenue*100):0)+'%'}}/></div></div>)}</div></article>
+   <article className="panel"><header><div><span>LIQUIDACIÓN Y RESERVAS DE EFECTIVO</span><h2>Desglose por agencia</h2></div></header><div className="table-scroll"><table className="cashflow-table"><thead><tr>{['Canal','Ingreso base','Impuestos registrados','Total registrado','Comisión + IVA modelada','Retenciones fiscales modeladas','Comisión descontada','Cobro esperado','Apartar comisión','Apartar impuestos','Disponible estimado','Importe sin conciliar'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{snapshot.channels.filter(c=>c.reservations).map(c=><tr key={c.name}><td><b>{c.name}</b><small>{c.reservations} reservas · {c.review} por revisar</small></td>{[c.revenue,c.taxes,c.gross,c.commission+c.commissionVat,c.withheldVat+c.withheldIsr+c.withheldOther,c.withheldCommission,c.collect,c.reserveCommission,c.reserveTax,c.available,c.unmodeledGross].map((v,i)=><td key={i}>{i>=3&&i<=9&&c.modeledRevenue===0?'—':mx(v)}</td>)}</tr>)}</tbody><tfoot><tr><td><b>Total</b></td>{[t.revenue,t.taxes,t.gross,t.commission+t.commissionVat,t.withheldVat+t.withheldIsr+t.withheldOther,t.withheldCommission,t.collect,t.reserveCommission,t.reserveTax,t.available,t.unmodeledGross].map((v,i)=><td key={i}><b>{mx(v)}</b></td>)}</tr></tfoot></table></div></article>
+   <section className="cashflow-channel-grid">{snapshot.channels.filter(c=>c.reservations).map(c=><article className="panel cashflow-channel" key={c.name}><header><div><span>{c.name.toUpperCase()}</span><h2>{c.name==='Booking'||c.name==='Otros'?'Por conciliar': 'Flujo esperado'}</h2></div></header><p>{description[c.name]}</p><dl><div><dt>Ingreso base modelado</dt><dd>{mx(c.modeledRevenue)}</dd></div><div><dt>IVA retenido</dt><dd>{mx(c.withheldVat)}</dd></div><div><dt>ISR retenido</dt><dd>{mx(c.withheldIsr)}</dd></div><div><dt>Comisión base</dt><dd>{mx(c.commission)}</dd></div><div><dt>IVA sobre comisión</dt><dd>{mx(c.commissionVat)}</dd></div><div><dt>Cobro esperado</dt><dd>{mx(c.collect)}</dd></div><div><dt>Apartar para comisiones</dt><dd>{mx(c.reserveCommission)}</dd></div><div><dt>Apartar para impuestos</dt><dd>{mx(c.reserveTax)}</dd></div><div className="cashflow-line-total"><dt>Disponible estimado</dt><dd>{mx(c.available)}</dd></div><div><dt>Importe sin conciliar</dt><dd>{mx(c.unmodeledGross)}</dd></div></dl></article>)}</section>
+   <p className="cashflow-footnote">Las reservas que abarcan dos meses se prorratean por noches. El cobro real puede ocurrir en otro mes. Los porcentajes son escenarios basados en las liquidaciones observadas, no acreditamientos fiscales ni pagos confirmados.</p>
+  </>}
+ </div>
+}
