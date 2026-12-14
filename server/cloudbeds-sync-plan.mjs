@@ -2,7 +2,10 @@
 const epoch=Date.UTC(1899,11,30), day=86400000
 const serial=v=>{const s=String(v??'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error('invalid_date');const n=Date.parse(s+'T00:00:00Z');if(!Number.isFinite(n)||new Date(n).toISOString().slice(0,10)!==s)throw Error('invalid_date');return (n-epoch)/day}
 const money=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null
-const channel=v=>{const s=String(v??'').toLowerCase();return /expedia/.test(s)?'expedia':/booking/.test(s)?'booking':/agoda|priceline/.test(s)?'agoda':/airbnb/.test(s)?'airbnb':/walk.in|direct/.test(s)?'direct':s}
+const channel=v=>{const s=String(v??'').toLowerCase().trim();return /expedia/.test(s)?'expedia':/booking[ _-]*engine|motor de reservas|direct/.test(s)?'direct':/walk[ _-]*in|sin reserva previa/.test(s)?'expedia':/booking/.test(s)?'booking':/agoda|priceline/.test(s)?'agoda':/airbnb/.test(s)?'airbnb':s}
+// Verified reconciliations, keyed by immutable Cloudbeds IDs.
+const channelOverrides=new Map([['62XMDQSXZ3','direct'],['6GRQYM8Z73','direct'],['6XNSNP3UYF','direct']])
+const cancelledOverrides=new Set(['6HYZGWCFE3','6HYC9HY95C'])
 const status=v=>String(v??'').toLowerCase().replace('cancelled','canceled')
 const category=v=>{const s=String(v??'').toUpperCase();return /SUITE|NAY/.test(s)?'Suite':/MUUYAL|BALCON|BALCONY|MUU/.test(s)?'Balcony':/CHAK|KING|CHA/.test(s)?'Chak':/KA.AN|ECONOM|KAA/.test(s)?'Economy':/FAMILY|FAMILIAR|\bNA\b/.test(s)?'Family':null}
 export function planSync(rows,bookings,details,now=new Date()){
@@ -19,13 +22,14 @@ export function planSync(rows,bookings,details,now=new Date()){
   const exact=existing.filter(x=>String(x.r[2])===id&&String(x.r[1]).toLowerCase()==='cloudbeds')
   // Preserve verified manual Expedia classification when Cloudbeds calls it a Walk-In.
   if(ch==='direct'&&(channel(exact[0]?.r[15])==='expedia'||/^26[12]\d{7}$/.test(ref)))ch='expedia'
+  ch=channelOverrides.get(id)??ch
   const aliases=ref?existing.filter(x=>String(x.r[3]??'').trim()===ref&&channel(x.r[15])===ch&&status(x.r[16])!=='canceled'&&!exact.includes(x)):[]
   if(exact.length>1||aliases.length){stats.conflicts++;issues.push({id,reason:'Referencia externa duplicada o ID ambiguo'});continue}
   const old=exact[0];const prev=old?.r??[]
   const a=serial(b.startDate),z=serial(b.endDate);if(z<=a)throw Error('invalid_stay')
   // Internal stop-sold policy: never reactivate Booking arrivals from 2026-12-13 onward.
   const blockedBooking=ch==='booking'&&a>=serial('2026-12-13')
-  const canceled=status(b.status)==='canceled'||blockedBooking
+  const canceled=status(b.status)==='canceled'||blockedBooking||cancelledOverrides.has(id)||ref==='2617061890'
   if(!old&&canceled){stats.unchanged++;continue}
   const rooms=Array.isArray(b.rooms)?b.rooms:[]
   const unique=new Map();for(const room of rooms){const k=String(room.reservationRoomID??room.subReservationID??'');if(!k)continue;unique.set(k,room)}
