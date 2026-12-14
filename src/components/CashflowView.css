@@ -4,3 +4,31 @@
 
 /* Contain wide agency table within the cashflow page, not the viewport. */
 .cashflow-page{grid-template-columns:minmax(0,1fr);min-width:0;width:100%;max-width:100%;box-sizing:border-box}.cashflow-page>*{min-width:0;max-width:100%;box-sizing:border-box}.cashflow-page .panel,.cashflow-page .cashflow-channel-grid{min-width:0;max-width:100%}.cashflow-page .table-scroll{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}.cashflow-page .page-heading{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}.cashflow-page .page-heading>div{min-width:0;flex:1 1 260px}.cashflow-page .cashflow-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.cashflow-page .cashflow-kpis strong{font-size:clamp(20px,2vw,26px)}.cashflow-page .cashflow-channel-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.cashflow-page .cashflow-bar-label{flex-wrap:wrap}.cashflow-page .cashflow-channel dt{min-width:0;overflow-wrap:anywhere}.cashflow-page .cashflow-channel dd{flex-shrink:0}main:has(.cashflow-page),main:has(.cashflow-page)>div:has(.cashflow-page){min-width:0;max-width:100%}
+
+/* Phone layout: keep the wide comparison table independently scrollable. */
+.cashflow-scroll-hint{display:none}
+@media(max-width:760px){
+ .cashflow-page{padding:14px 12px 28px;gap:12px}
+ .cashflow-page .page-heading{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-bottom:0;padding-bottom:12px}
+ .cashflow-page .page-heading>div{flex:0 1 auto;width:100%}
+ .cashflow-page .page-heading h1{font-size:24px;line-height:1.2}
+ .cashflow-page .page-heading p:not(.eyebrow){font-size:12px;line-height:1.5}
+ .cashflow-back,.cashflow-refresh{min-height:44px;justify-content:center}
+ .cashflow-refresh{width:100%}
+ .cashflow-page .cashflow-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cashflow-kpis article{padding:12px;gap:6px;align-content:start}
+ .cashflow-kpis span{font-size:10px;line-height:1.35;overflow-wrap:anywhere}
+ .cashflow-page .cashflow-kpis strong{font-size:clamp(18px,5vw,24px);line-height:1.15;font-variant-numeric:tabular-nums}
+ .cashflow-kpis small{font-size:11px;line-height:1.4}
+ .cashflow-page .cashflow-channel-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .cashflow-notice p,.cashflow-channel p{padding:0 12px;overflow-wrap:anywhere}
+ .cashflow-bars,.cashflow-channel dl{padding:12px}
+ .cashflow-channel dl div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;line-height:1.4}
+ .cashflow-channel dd{font-variant-numeric:tabular-nums}
+ .cashflow-scroll-hint{display:block;margin:0;padding:9px 12px;color:#6f6a61;font-size:12px;line-height:1.4}
+ .cashflow-page .table-scroll{-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
+ .cashflow-table th:first-child,.cashflow-table td:first-child{position:sticky;left:0;z-index:1;background:#faf6ef;box-shadow:1px 0 #d8cdbd}
+ .cashflow-table thead th:first-child{background:#eee5d8}
+ .cashflow-table tfoot td:first-child{background:#e9eee3}
+}
+@media(max-width:350px){.cashflow-page .cashflow-kpis{grid-template-columns:minmax(0,1fr)}.cashflow-channel dl div{grid-template-columns:minmax(0,1fr)}.cashflow-channel dd{white-space:normal}}
