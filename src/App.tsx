@@ -570,11 +570,11 @@ function App() {
     setSyncMessage('Consultando Cloudbeds y comprobando reservas…')
     try {
       const response = await fetch('/api/reservation-sync', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync' }) })
+      if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('El servidor de sincronización no respondió correctamente.')
       const result = await response.json()
       if (!response.ok || !result.ok) throw new Error(result.error?.message || 'No se pudo sincronizar.')
-      const s = result.data.stats
       setLastSync(result.data.lastSync)
-      setSyncMessage(`Nuevas: ${s.new} · Modificadas: ${s.modified} · Canceladas: ${s.canceled} · Sin cambios: ${s.unchanged} · Revisiones: ${s.conflicts}`)
+      setSyncMessage(result.data.stats?.conflicts ? 'Actualización terminada con reservas pendientes de revisión.' : 'Actualización completada.')
       setReservationsLoaded(false)
       setRmsLoaded(false)
       setIndicatorsLoaded(false)
