@@ -11,13 +11,14 @@ type SummaryProps = {
   data: DashboardData
   role: Role
   onOpenRms: (recommendationId?: string) => void
+  onOpenCashflow?: (period: string) => void
 }
 
 const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 const ROOM_COLORS = ['#4e6248', '#7d8f6c', '#b99157', '#9b6b58', '#526b7d']
 const COST_COLORS = ['#4e6248', '#7d8f6c', '#b99157', '#9b6b58', '#526b7d', '#88715d', '#b9aa96']
 
-function KpiCards({ kpis, empty = false }: { kpis: KPI[]; empty?: boolean }) {
+function KpiCards({ kpis, empty = false, onRevenueClick }: { kpis: KPI[]; empty?: boolean; onRevenueClick?: () => void }) {
   return <section className="kpi-grid">
     {kpis.map(kpi => {
       const unavailable = empty || kpi.available === false
@@ -30,7 +31,7 @@ function KpiCards({ kpis, empty = false }: { kpis: KPI[]; empty?: boolean }) {
         : `${difference >= 0 ? '+' : ''}${number(relative, 1)}%`
       return <article className="kpi-card" key={kpi.id} title={kpi.helper}>
         <span>{kpi.label}</span>
-        <strong className={unavailable ? 'empty-value' : ''}>{unavailable ? '—' : kpiValue(kpi)}</strong>
+        {kpi.id === 'revenue' && !unavailable && onRevenueClick ? <button type="button" className="cashflow-revenue-link" onClick={onRevenueClick} aria-label="Ver Cashflow de ingresos"><strong>{kpiValue(kpi)} <ArrowRight size={16}/></strong><small>Ver Cashflow</small></button> : <strong className={unavailable ? 'empty-value' : ''}>{unavailable ? '—' : kpiValue(kpi)}</strong>}
         <div className="kpi-comparison">
           {unavailable || missingComparison ? <><b className="neutral">—</b><small>{unavailable ? 'Sin datos' : 'Sin comparativo'}</small></> : <><b className={neutral ? 'neutral' : difference > 0 ? 'positive' : 'negative'}>
             {neutral ? '—' : difference > 0 ? '▲' : '▼'} {neutral ? 'Sin cambio' : comparison}
@@ -41,7 +42,7 @@ function KpiCards({ kpis, empty = false }: { kpis: KPI[]; empty?: boolean }) {
   </section>
 }
 
-export function SummaryView({ data, role, onOpenRms }: SummaryProps) {
+export function SummaryView({ data, role, onOpenRms, onOpenCashflow }: SummaryProps) {
   if (!data.monthly.length) return <EmptySummaryView role={role} onOpenRms={onOpenRms}/>
 
   const financialAccess = ['Dueño', 'Gerencia', 'Administración'].includes(role)
@@ -70,7 +71,7 @@ export function SummaryView({ data, role, onOpenRms }: SummaryProps) {
       <div className="status-strip"><span><i className="dot good"/> Próximos 7 días</span><strong>{number(forwardOccupancy)}%</strong><small>{occupied} de {capacity} noches ocupadas</small></div>
     </section>
 
-    <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)}/>
+    <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)} onRevenueClick={financialAccess && onOpenCashflow ? () => onOpenCashflow(current.key) : undefined}/>
 
     <section className="decision-panel">
       <header><div><span>DECISIONES PRIORITARIAS</span><h2>Oportunidades con mayor impacto</h2></div><button onClick={() => onOpenRms()}>Abrir centro RMS <ArrowRight size={14}/></button></header>
