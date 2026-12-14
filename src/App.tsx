@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bell, CalendarDays, DollarSign, Gauge, LayoutDashboard, Menu,
   PackageOpen, ReceiptText, RefreshCw, Settings, Users, WalletCards, X,
@@ -94,8 +94,18 @@ function App() {
   const [selectedRecommendationId, setSelectedRecommendationId] = useState<string>()
   const [cashPurchaseRequestId, setCashPurchaseRequestId] = useState<string>()
   const [toast, setToast] = useState('')
+  const syncLock = useRef(false)
+  const [syncing, setSyncing] = useState(false)
+  const [lastSync, setLastSync] = useState<string | null>(null)
+  const [syncMessage, setSyncMessage] = useState('')
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(initialSession)
   const role = sessionUser?.role ?? DEMO_SESSION_USER.role
+  useEffect(() => {
+    if (!sessionUser) return
+    let mounted = true
+    void fetch('/api/reservation-sync', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).then(r => { if (mounted && r.ok) setLastSync(r.data.lastSync ?? null) }).catch(() => {})
+    return () => { mounted = false }
+  }, [sessionUser])
 
   const load = async () => {
     setLoading(true)
@@ -553,6 +563,31 @@ function App() {
 
   const signOut = () => { void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
 
+  const syncDatabase = async () => {
+    if (syncLock.current) return
+    syncLock.current = true
+    setSyncing(true)
+    setSyncMessage('Consultando Cloudbeds y comprobando reservas…')
+    try {
+      const response = await fetch('/api/reservation-sync', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync' }) })
+      const result = await response.json()
+      if (!response.ok || !result.ok) throw new Error(result.error?.message || 'No se pudo sincronizar.')
+      const s = result.data.stats
+      setLastSync(result.data.lastSync)
+      setSyncMessage(`Nuevas: ${s.new} · Modificadas: ${s.modified} · Canceladas: ${s.canceled} · Sin cambios: ${s.unchanged} · Revisiones: ${s.conflicts}`)
+      setReservationsLoaded(false)
+      setRmsLoaded(false)
+      setIndicatorsLoaded(false)
+      const ok = await load()
+      setToast(ok ? 'Sincronización terminada' : 'Sincronización guardada; no se pudo recargar Resumen')
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? error.message : 'Error de sincronización')
+    } finally {
+      syncLock.current = false
+      setSyncing(false)
+    }
+  }
+
   const refreshActivePage = async () => {
     if (active === 'Inventario' && hotelService.canReadPrivate) {
       const ok = await loadInventory(true)
@@ -616,7 +651,7 @@ function App() {
 
       <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores y RMS consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
-      {active === 'Resumen' && <SummaryView data={data} role={role} onOpenRms={openRms}/>}
+      {active === 'Resumen' && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms}/></>}
       {active === 'Indicadores' && indicatorsError && <div className="system-demo-banner" role="alert">{indicatorsError} · Usa Actualizar para reintentar.</div>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && rmsError && <div className="system-demo-banner" role="alert">{rmsError} · Usa Actualizar para reintentar.</div>}
