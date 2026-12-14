@@ -22,13 +22,14 @@ export function makeCashflow(rows,period,summaryRevenue=null){
   const f=overlap/n,base=finite(r[11]),tax=finite(r[12]),extras=finite(r[13])??0,total=finite(r[14])
   const name=channel(r[21]||r[9]),g=groups[name]
   g.reservations++;g.revenue+=(base??0)*f;g.taxes+=(tax??0)*f;g.gross+=(total??((base??0)+(tax??0)+extras))*f
-  // Missing taxes, nonstandard Expedia tax/fee ratios and OTA net vs gross
+  // Missing taxes and OTA net vs gross
   // ambiguity must not be silently treated as a verified payout.
   const unknown=()=>{g.review++;g.unmodeledRevenue+=(base??0)*f;g.unmodeledGross+=(total??((base??0)+(tax??0)+extras))*f}
-  if(base===null||base<0||tax===null||tax<0||total===null||Math.abs(total-base-tax-extras)>.15||Math.abs(extras)>.01||name==='Booking'||name==='Otros'||(name!=='Directo'&&base>0&&Math.abs(tax/base-.21)>.005)){unknown();continue}
-  const b=base*f,t=tax*f, gross=total*f
+  if(base===null||base<0||tax===null||tax<0||total===null||Math.abs(total-base-tax-extras)>.15||Math.abs(extras)>.01||name==='Booking'||name==='Otros'||(name!=='Directo'&&name!=='Expedia'&&base>0&&Math.abs(tax/base-.21)>.005)){unknown();continue}
+  // Expedia forecast uses 21% guest tax on recorded room revenue, not Cloudbeds added taxes.
+  const b=base*f,t=name==='Expedia'?b*.21:tax*f, gross=name==='Expedia'?b+t:total*f
   let commission=0,commissionVat=0,withheldVat=0,withheldIsr=0,withheldOther=0,withheldCommission=0,reserveCommission=0,reserveTax=t
-  if(name==='Expedia'){commission=b*.20;commissionVat=commission*.16;withheldVat=b*.16;withheldIsr=b*.025;reserveCommission=commission+commissionVat;reserveTax=Math.max(0,t-withheldVat)}
+  if(name==='Expedia'){commission=b*.21;commissionVat=commission*.16;withheldVat=b*.16;withheldIsr=b*.025;reserveCommission=commission+commissionVat;reserveTax=Math.max(0,t-withheldVat)}
   if(name==='Agoda'){commission=b*.22;withheldCommission=commission}
   // Airbnb assumption: platform deducts commission and IVA; ISR and any other
   // deductions are not yet confirmed. Scenario retains remaining guest taxes.
