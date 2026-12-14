@@ -15,13 +15,18 @@ export function planSync(rows,bookings,details,now=new Date()){
  const stamp=(now.getTime()-epoch)/day
  for(const b of bookings){
   const id=String(b.reservationID??'');if(!id||seen.has(id))throw Error('duplicate_api_id');seen.add(id)
-  const ch=channel(b.sourceName),ref=String(b.thirdPartyIdentifier??'').trim()
+  let ch=channel(b.sourceName);const ref=String(b.thirdPartyIdentifier??'').trim()
   const exact=existing.filter(x=>String(x.r[2])===id&&String(x.r[1]).toLowerCase()==='cloudbeds')
+  // Preserve verified manual Expedia classification when Cloudbeds calls it a Walk-In.
+  if(ch==='direct'&&(channel(exact[0]?.r[15])==='expedia'||/^26[12]\d{7}$/.test(ref)))ch='expedia'
   const aliases=ref?existing.filter(x=>String(x.r[3]??'').trim()===ref&&channel(x.r[15])===ch&&status(x.r[16])!=='canceled'&&!exact.includes(x)):[]
   if(exact.length>1||aliases.length){stats.conflicts++;issues.push({id,reason:'Referencia externa duplicada o ID ambiguo'});continue}
-  const old=exact[0];const prev=old?.r??[];const canceled=status(b.status)==='canceled'
-  if(!old&&canceled){stats.unchanged++;continue}
+  const old=exact[0];const prev=old?.r??[]
   const a=serial(b.startDate),z=serial(b.endDate);if(z<=a)throw Error('invalid_stay')
+  // Internal stop-sold policy: never reactivate Booking arrivals from 2026-12-13 onward.
+  const blockedBooking=ch==='booking'&&a>=serial('2026-12-13')
+  const canceled=status(b.status)==='canceled'||blockedBooking
+  if(!old&&canceled){stats.unchanged++;continue}
   const rooms=Array.isArray(b.rooms)?b.rooms:[]
   const unique=new Map();for(const room of rooms){const k=String(room.reservationRoomID??room.subReservationID??'');if(!k)continue;unique.set(k,room)}
   const rr=[...unique.values()]
