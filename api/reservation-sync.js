@@ -20,8 +20,7 @@ export default async function handler(req,res){
  const origin=req.headers.origin
  if(!origin||new URL(origin).host!==req.headers.host)return fail(403,'Origen no permitido.')
  if(!String(req.headers['content-type']??'').startsWith('application/json')||req.body?.action!=='sync')return fail(400,'Solicitud inválida.')
- // Existing session must have a strong password before enabling financial writes.
- if(!process.env.HMS_SITE_PASSWORD||process.env.HMS_SITE_PASSWORD.length<12)return fail(503,'Configura una contraseña del sitio de al menos 12 caracteres para habilitar escritura.')
+ // Use the existing authenticated site session; no separate sync password.
  let client,locked=false,lockId
  try{
   client=await reservationSheetClient(req)
