@@ -83,9 +83,9 @@ export function SummaryView({ data, role, onOpenRms }: SummaryProps) {
 
     <section className="grid two">
       <article className="panel">
-        <header><div><span>DESEMPEÑO RECIENTE</span><h2>Ingresos y ocupación</h2></div><span className="data-state">ESTIMADO</span></header>
+        <header><div><span>RESERVAS DEL MES · {MONTHS[current.month - 1].toUpperCase()} {current.year}</span><h2>Ingresos y ocupación por noche</h2></div><span className="data-state">EN LIBROS</span></header>
         <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data.performance} margin={{ top: 12, right: 18, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="#e4ddd2" vertical={false}/><XAxis dataKey="date" tick={{ fontSize: 10 }} axisLine={false} tickLine={false}/>
+          <CartesianGrid stroke="#e4ddd2" vertical={false}/><XAxis dataKey="date" tickFormatter={value => String(value).slice(8,10)} minTickGap={12} tick={{ fontSize: 10 }} axisLine={false} tickLine={false}/>
           <YAxis yAxisId="money" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={value => `${Math.round(value / 1000)}k`}/><YAxis yAxisId="percent" orientation="right" domain={[0, 100]} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={value => `${value}%`}/>
           <Tooltip formatter={(value: number, name: string) => name === 'Ocupación' ? percent(value) : money(value)}/><Legend wrapperStyle={{ fontSize: 10 }}/><Bar yAxisId="money" dataKey="ingresos" name="Ingresos" fill="#526b7d"/><Line yAxisId="percent" type="monotone" dataKey="ocupacion" name="Ocupación" stroke="#667858" strokeWidth={2.5}/>
         </ComposedChart></ResponsiveContainer></div>
