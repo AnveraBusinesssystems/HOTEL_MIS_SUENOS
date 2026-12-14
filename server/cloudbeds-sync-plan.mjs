@@ -36,7 +36,7 @@ export function planSync(rows,bookings,details,now=new Date()){
   put(0,'CB|'+id);put(1,'cloudbeds');put(2,id);put(3,ref);put(4,b.guestName);if(!old&&b.dateCreated)put(5,serial(b.dateCreated))
   put(6,a);put(7,z);put(8,z-a);if(rr.length&&counts.size){put(9,rr.length);put(10,nights);put(11,[...counts].map(([c,n])=>n+' × '+c).join(', '))}
   if(!canceled&&rr.length&&assigned.length===rr.length)row[12]=[...new Set(assigned)].map(s=>s==='NAY-17'?'NAY(1)':s.replace('-','')).join(', ')
-  put(13,money(b.adults));put(14,money(b.children));put(15,ch);put(16,status(b.status))
+  put(13,money(b.adults));put(14,money(b.children));put(15,ch);put(16,canceled?'cancelled':status(b.status))
   // Existing financial values may be reconciled independently. Never replace them silently.
   if(!old||(!canceled&&[17,18,19,20,21,22].every(i=>prev[i]===''||prev[i]===undefined))){
    if([subtotal,tax,extras,total,paid,balance].every(v=>v!==null)&&Math.abs(subtotal+tax+extras-total)<0.02&&Math.abs(total-paid-balance)<0.02){for(const [i,v] of [[17,subtotal],[18,tax],[19,extras],[20,total],[21,paid],[22,balance]])put(i,v);if(nights>0)put(23,subtotal/nights)}
