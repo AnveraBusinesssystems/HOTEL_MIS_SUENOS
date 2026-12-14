@@ -23,7 +23,7 @@ export function planSync(rows,bookings,details,now=new Date()){
   if(!old&&canceled){stats.unchanged++;continue}
   const a=serial(b.startDate),z=serial(b.endDate);if(z<=a)throw Error('invalid_stay')
   const rooms=Array.isArray(b.rooms)?b.rooms:[]
-  const unique=new Map();for(const room of rooms){const k=String(room.reservationRoomID??'');if(!k)continue;unique.set(k,room)}
+  const unique=new Map();for(const room of rooms){const k=String(room.reservationRoomID??room.subReservationID??'');if(!k)continue;unique.set(k,room)}
   const rr=[...unique.values()]
   const counts=new Map();let nights=0;const assigned=[]
   for(const room of rr){const c=category(room.roomTypeName);if(!c)continue;counts.set(c,(counts.get(c)??0)+1);nights+=serial(room.endDate??b.endDate)-serial(room.startDate??b.startDate);const name=String(room.roomName??'').trim();if(/^(NAY|NA|CHA|KAA|MUU)-\d+$/.test(name))assigned.push(name)}
@@ -35,7 +35,7 @@ export function planSync(rows,bookings,details,now=new Date()){
   const put=(i,v)=>{if(v!==null&&v!==undefined&&v!=='')row[i]=v}
   put(0,'CB|'+id);put(1,'cloudbeds');put(2,id);put(3,ref);put(4,b.guestName);if(!old&&b.dateCreated)put(5,serial(b.dateCreated))
   put(6,a);put(7,z);put(8,z-a);if(rr.length&&counts.size){put(9,rr.length);put(10,nights);put(11,[...counts].map(([c,n])=>n+' × '+c).join(', '))}
-  if(!canceled&&rr.length)row[12]=[...new Set(assigned)].map(s=>s==='NAY-17'?'NAY(1)':s.replace('-','')).join(', ')
+  if(!canceled&&rr.length&&assigned.length===rr.length)row[12]=[...new Set(assigned)].map(s=>s==='NAY-17'?'NAY(1)':s.replace('-','')).join(', ')
   put(13,money(b.adults));put(14,money(b.children));put(15,ch);put(16,status(b.status))
   // Existing financial values may be reconciled independently. Never replace them silently.
   if(!old||(!canceled&&[17,18,19,20,21,22].every(i=>prev[i]===''||prev[i]===undefined))){
