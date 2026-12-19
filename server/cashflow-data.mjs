@@ -6,26 +6,14 @@ const epoch=Date.UTC(1899,11,30),day=86400000
 const empty=()=>({reservations:0,revenue:0,taxes:0,gross:0,modeledRevenue:0,modeledGross:0,commission:0,commissionVat:0,withheldVat:0,withheldIsr:0,withheldOther:0,withheldCommission:0,collect:0,reserveCommission:0,reserveTax:0,available:0,unmodeledRevenue:0,unmodeledGross:0,review:0})
 const names=['Expedia','Agoda','Airbnb','Directo','Booking','Otros']
 const channel=v=>{const s=String(v??'').toLowerCase();return /expedia/.test(s)?'Expedia':/agoda|priceline/.test(s)?'Agoda':/airbnb/.test(s)?'Airbnb':/booking/.test(s)?'Booking':/direct|walk.in/.test(s)?'Directo':'Otros'}
-export function makeCashflow(rows,period,summaryRevenue=null){
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw Error('period')
- const headers={0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',20:'Estado normalizado',21:'Canal normalizado'}
- for(const [i,h] of Object.entries(headers))if(rows[0]?.[i]!==h)throw Error('sheet_schema')
- const start=(Date.parse(period+'-01T00:00:00Z')-epoch)/day
- const end=(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),1)-epoch)/day
- const groups=Object.fromEntries(names.map(n=>[n,empty()]))
- for(const r of rows.slice(1)){
-  if(/cancel|no[ _-]?show|no se present/i.test(String(r[20]??'')+' '+String(r[10]??'')))continue
-  const a=finite(r[0]),z=finite(r[1]),n=finite(r[2])
-  if(a===null||z===null||!n||n<0)continue
-  const overlap=Math.max(0,Math.min(Math.floor(z),end)-Math.max(Math.floor(a),start))
-  if(!overlap)continue
-  const f=overlap/n,base=finite(r[11]),tax=finite(r[12]),extras=finite(r[13])??0,total=finite(r[14])
-  const name=channel(r[21]||r[9]),g=groups[name]
+// Apply the same OTA scenario to both the stay-period and arrival-period views.
+function addReservation(g,r,f,name){
+  const base=finite(r[11]),tax=finite(r[12]),extras=finite(r[13])??0,total=finite(r[14])
   g.reservations++;g.revenue+=(base??0)*f;g.taxes+=(tax??0)*f;g.gross+=(total??((base??0)+(tax??0)+extras))*f
   // Missing taxes and OTA net vs gross
   // ambiguity must not be silently treated as a verified payout.
   const unknown=()=>{g.review++;g.unmodeledRevenue+=(base??0)*f;g.unmodeledGross+=(total??((base??0)+(tax??0)+extras))*f}
-  if(base===null||base<0||tax===null||tax<0||total===null||Math.abs(total-base-tax-extras)>.15||Math.abs(extras)>.01||name==='Booking'||name==='Otros'||(name!=='Directo'&&name!=='Expedia'&&base>0&&Math.abs(tax/base-.21)>.005)){unknown();continue}
+  if(base===null||base<0||tax===null||tax<0||total===null||Math.abs(total-base-tax-extras)>.15||Math.abs(extras)>.01||name==='Booking'||name==='Otros'||(name!=='Directo'&&name!=='Expedia'&&base>0&&Math.abs(tax/base-.21)>.005)){unknown();return}
   // Expedia forecast uses 21% guest tax on recorded room revenue, not Cloudbeds added taxes.
   const b=base*f,t=name==='Expedia'?b*.21:tax*f, gross=name==='Expedia'?b+t:total*f
   let commission=0,commissionVat=0,withheldVat=0,withheldIsr=0,withheldOther=0,withheldCommission=0,reserveCommission=0,reserveTax=t
@@ -38,8 +26,34 @@ export function makeCashflow(rows,period,summaryRevenue=null){
   const available=collect-reserveCommission-reserveTax
   const vals={modeledRevenue:b,modeledGross:gross,commission,commissionVat,withheldVat,withheldIsr,withheldOther,withheldCommission,collect,reserveCommission,reserveTax,available}
   for(const [k,v] of Object.entries(vals))g[k]+=v
+}
+export function makeCashflow(rows,period,summaryRevenue=null){
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw Error('period')
+ const headers={0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',16:'Saldo',20:'Estado normalizado',21:'Canal normalizado'}
+ for(const [i,h] of Object.entries(headers))if(rows[0]?.[i]!==h)throw Error('sheet_schema')
+ const start=(Date.parse(period+'-01T00:00:00Z')-epoch)/day
+ const end=(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),1)-epoch)/day
+ const groups=Object.fromEntries(names.map(n=>[n,empty()]))
+ const arrivals=Array.from({length:end-start},(_,i)=>({date:new Date(epoch+(start+i)*day).toISOString().slice(0,10),...empty(),pendingBalance:0,balanceUnknown:0}))
+ for(const r of rows.slice(1)){
+  if(/cancel|no[ _-]?show|no se present/i.test(String(r[20]??'')+' '+String(r[10]??'')))continue
+  const a=finite(r[0]),z=finite(r[1]),n=finite(r[2])
+  if(a===null||z===null||!n||n<0)continue
+  const name=channel(r[21]||r[9])
+  if(Math.floor(a)>=start&&Math.floor(a)<end){
+   const daily=arrivals[Math.floor(a)-start]
+   addReservation(daily,r,1,name)
+   const balance=finite(r[16])
+   if(balance===null)daily.balanceUnknown++
+   else daily.pendingBalance+=Math.max(0,balance)
+  }
+  const overlap=Math.max(0,Math.min(Math.floor(z),end)-Math.max(Math.floor(a),start))
+  if(!overlap)continue
+  addReservation(groups[name],r,overlap/n,name)
  }
  const channels=names.map(name=>({name,...Object.fromEntries(Object.entries(groups[name]).map(([k,v])=>[k,round(v)]))}))
  const totals=Object.fromEntries(Object.keys(empty()).map(k=>[k,round(names.reduce((s,name)=>s+groups[name][k],0))]))
- return {period,channels,totals,summaryRevenue,delta:summaryRevenue===null?null:round(totals.revenue-summaryRevenue),generatedAt:new Date().toISOString()}
+ const arrivalTotals=Object.fromEntries(['reservations','gross','collect','available','unmodeledGross','review','pendingBalance','balanceUnknown'].map(k=>[k,round(arrivals.reduce((s,d)=>s+d[k],0))]))
+ const dailyArrivals=arrivals.map(d=>({date:d.date,...Object.fromEntries(Object.keys(arrivalTotals).map(k=>[k,round(d[k])]))}))
+ return {period,channels,totals,dailyArrivals,arrivalTotals,summaryRevenue,delta:summaryRevenue===null?null:round(totals.revenue-summaryRevenue),generatedAt:new Date().toISOString()}
 }

@@ -10,7 +10,9 @@ type Amounts = {
  unmodeledRevenue:number; unmodeledGross:number; review:number
 }
 type Channel = Amounts & {name:string}
-type Snapshot = { period:string; channels:Channel[]; totals:Amounts; summaryRevenue:number|null; delta:number|null; generatedAt:string }
+type ArrivalAmounts = {reservations:number;gross:number;collect:number;available:number;unmodeledGross:number;review:number;pendingBalance:number;balanceUnknown:number}
+type ArrivalDay = ArrivalAmounts & {date:string}
+type Snapshot = { dailyArrivals?:ArrivalDay[]; arrivalTotals?:ArrivalAmounts; period:string; channels:Channel[]; totals:Amounts; summaryRevenue:number|null; delta:number|null; generatedAt:string }
 const description:Record<string,string> = {
  Expedia:'Escenario Expedia: comisión promedio 21% + IVA sobre comisión (3.36% de base); IVA 16% e ISR 2.5% retenidos, ISH 5% por apartar. Disponible: 73.14% de hospedaje.',
  Agoda:'Comisión descontada (22% de la tarifa base); impuestos recibidos se apartan.',
@@ -37,11 +39,33 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
  },[period,revision])
  const title=new Intl.DateTimeFormat('es-MX',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'))
  const t=snapshot?.totals
+ const arrivalTotals=snapshot?.arrivalTotals
+ const dailyArrivals=snapshot?.dailyArrivals??[]
+ const dateLabel=(day:string)=>new Intl.DateTimeFormat('es-MX',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'))
  return <div className="page cashflow-page">
-  <section className="page-heading"><div><button className="cashflow-back" onClick={onBack}><ArrowLeft size={15}/> Volver a Resumen</button><p className="eyebrow">TESORERÍA · PREVISIÓN</p><h1>Cashflow de ingresos</h1><p>{title} · Reservas del mes por fecha de estancia, no depósitos bancarios.</p></div><button className="cashflow-refresh" disabled={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={15}/> {loading?'Consultando…':'Actualizar'}</button></section>
+  <section className="page-heading"><div><button className="cashflow-back" onClick={onBack}><ArrowLeft size={15}/> Volver a Resumen</button><p className="eyebrow">TESORERÍA · PREVISIÓN</p><h1>Cashflow de ingresos</h1><p>{title} · Entradas por llegada y liquidaciones por estancia.</p></div><button className="cashflow-refresh" disabled={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={15}/> {loading?'Consultando…':'Actualizar'}</button></section>
   {error&&<div className="system-demo-banner" role="alert">{error}</div>}
   {loading&&<div className="panel empty-panel-state" role="status">Calculando liquidaciones por canal…</div>}
   {!loading&&snapshot&&t&&<>
+   {arrivalTotals&&<article className="panel cashflow-arrivals">
+    <header><div><span>PROYECCIÓN DIARIA</span><h2>Entradas por fecha de llegada</h2></div></header>
+    <p className="cashflow-arrival-note">Se asigna el importe completo de cada reserva a su check-in, incluso si la estancia termina en otro mes. Se excluyen cancelaciones y no-shows. El cobro modelado supone liquidación al llegar; incluye importes ya pagados y no confirma depósitos bancarios. El saldo registrado es independiente de la liquidación OTA.</p>
+    <div className="cashflow-kpis cashflow-arrival-kpis">
+     <article><span>Total de reservas que llegan</span><strong>{mx(arrivalTotals.gross)}</strong><small>{arrivalTotals.reservations} reservas</small></article>
+     <article><span>Cobro modelado</span><strong>{mx(arrivalTotals.collect)}</strong><small>{mx(arrivalTotals.unmodeledGross)} sin conciliar</small></article>
+     <article><span>Saldo pendiente registrado</span><strong>{mx(arrivalTotals.pendingBalance)}</strong><small>{arrivalTotals.balanceUnknown?arrivalTotals.balanceUnknown+' reservas sin saldo informado':'Según HMS_IW'}</small></article>
+     <article className="cashflow-net"><span>Disponible estimado</span><strong>{mx(arrivalTotals.available)}</strong><small>Después de comisiones e impuestos modelados</small></article>
+    </div>
+    <p className="cashflow-scroll-hint">Desliza la tabla para ver el desglose diario completo.</p>
+    <div className="table-scroll" tabIndex={0} role="region" aria-label="Entradas diarias por fecha de llegada">
+     <table className="cashflow-arrival-table">
+      <thead><tr>{['Fecha de llegada','Reservas','Importe total','Saldo registrado','Cobro modelado','Disponible estimado','Sin conciliar'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead>
+      <tbody>{dailyArrivals.map(d=><tr key={d.date} className={d.reservations?'has-arrivals':'no-arrivals'}><th scope="row">{dateLabel(d.date)}</th><td>{d.reservations}</td><td><b>{mx(d.gross)}</b></td><td>{mx(d.pendingBalance)}{d.balanceUnknown>0&&<small>{d.balanceUnknown} sin dato</small>}</td><td>{d.reservations&&d.review===d.reservations?'—':mx(d.collect)}</td><td>{d.reservations&&d.review===d.reservations?'—':mx(d.available)}</td><td>{mx(d.unmodeledGross)}{d.review>0&&<small>{d.review} por revisar</small>}</td></tr>)}</tbody>
+      <tfoot><tr><th scope="row">Total del mes</th><td>{arrivalTotals.reservations}</td>{[arrivalTotals.gross,arrivalTotals.pendingBalance,arrivalTotals.collect,arrivalTotals.available,arrivalTotals.unmodeledGross].map((v,i)=><td key={i}><b>{mx(v)}</b></td>)}</tr></tfoot>
+     </table>
+    </div>
+   </article>}
+   <header className="cashflow-stay-heading"><h2>Liquidaciones por noches de estancia</h2><p>Resumen financiero mensual prorrateado por noches.</p></header>
    <div className="cashflow-kpis">
     <article><span>Ingreso de habitaciones</span><strong>{money(t.revenue)}</strong><small>Igual a Resumen, por noches del mes</small></article>
     <article><span>Importe total registrado</span><strong>{money(t.gross)}</strong><small>Incluye impuestos y extras registrados</small></article>
