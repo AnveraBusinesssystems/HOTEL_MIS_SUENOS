@@ -11,7 +11,7 @@ type Amounts = {
  unmodeledRevenue:number; unmodeledGross:number; review:number
 }
 type Channel = Amounts & {name:string}
-type ArrivalAmounts = {reservations:number;gross:number;collect:number;available:number;unmodeledGross:number;review:number;pendingBalance:number;balanceUnknown:number}
+type ArrivalAmounts = {reservations:number;gross:number;collect:number;available:number;unmodeledGross:number;review:number;pendingBalance:number;balanceUnknown:number;pendingCollect:number;pendingCollectUnknown:number}
 type ArrivalDay = ArrivalAmounts & {date:string}
 type Snapshot = { dailyArrivals?:ArrivalDay[]; arrivalTotals?:ArrivalAmounts; period:string; channels:Channel[]; totals:Amounts; summaryRevenue:number|null; delta:number|null; generatedAt:string }
 const description:Record<string,string> = {
@@ -70,11 +70,11 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
    <p className="cashflow-footnote">Las reservas que abarcan dos meses se prorratean por noches. El cobro real puede ocurrir en otro mes. Los porcentajes son escenarios basados en las liquidaciones observadas, no acreditamientos fiscales ni pagos confirmados.</p>
    {arrivalTotals&&<article className="panel cashflow-arrivals">
     <header><div><span>PROYECCIÓN DIARIA</span><h2>Entradas por fecha de llegada</h2></div></header>
-    <p className="cashflow-arrival-note">Se asigna el importe completo de cada reserva a su check-in, incluso si la estancia termina en otro mes. Se excluyen cancelaciones y no-shows. El cobro modelado supone liquidación al llegar; incluye importes ya pagados y no confirma depósitos bancarios. El saldo registrado es independiente de la liquidación OTA.</p>
+    <p className="cashflow-arrival-note">Se asigna el importe completo de cada reserva a su check-in, incluso si la estancia termina en otro mes. Se excluyen cancelaciones y no-shows. El cobro modelado supone liquidación al llegar; incluye importes ya pagados y no confirma depósitos bancarios. El cobro pendiente estimado aplica el saldo registrado (o el monto pagado disponible) proporcionalmente al cobro modelado y excluye importes sin conciliar.</p>
     <div className="cashflow-kpis cashflow-arrival-kpis">
      <article><span>Total de reservas que llegan</span><strong>{mx(arrivalTotals.gross)}</strong><small>{arrivalTotals.reservations} reservas</small></article>
      <article><span>Cobro modelado</span><strong>{mx(arrivalTotals.collect)}</strong><small>{mx(arrivalTotals.unmodeledGross)} sin conciliar</small></article>
-     <article><span>Saldo pendiente registrado</span><strong>{mx(arrivalTotals.pendingBalance)}</strong><small>{arrivalTotals.balanceUnknown?arrivalTotals.balanceUnknown+' reservas sin saldo informado':'Según HMS_IW'}</small></article>
+     <article><span>Cobro pendiente estimado</span><strong>{mx(arrivalTotals.pendingCollect)}</strong><small>{arrivalTotals.pendingCollectUnknown?arrivalTotals.pendingCollectUnknown+' reservas modeladas sin saldo ni pago informado':'Descontando los pagos registrados'}</small></article>
      <article className="cashflow-net"><span>Disponible estimado</span><strong>{mx(arrivalTotals.available)}</strong><small>Después de comisiones e impuestos modelados</small></article>
     </div>
     <div className="cashflow-arrival-chart">

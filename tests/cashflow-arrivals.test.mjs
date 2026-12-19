@@ -5,10 +5,10 @@ import {makeCashflow} from '../server/cashflow-data.mjs'
 const epoch=Date.UTC(1899,11,30)
 const serial=s=>(Date.parse(s+'T00:00:00Z')-epoch)/86400000
 const header=[]
-for(const [i,h] of Object.entries({0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',16:'Saldo',20:'Estado normalizado',21:'Canal normalizado'}))header[i]=h
-function booking({arrival='2026-12-20',departure='2026-12-27',base=12000,tax=0,total=base+tax,balance=total,channel='direct',status='confirmed'}={}){
+for(const [i,h] of Object.entries({0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',15:'Monto pagado',16:'Saldo',20:'Estado normalizado',21:'Canal normalizado'}))header[i]=h
+function booking({arrival='2026-12-20',departure='2026-12-27',base=12000,tax=0,total=base+tax,balance=total,paid=undefined,channel='direct',status='confirmed'}={}){
  const row=[]
- Object.assign(row,{0:serial(arrival),1:serial(departure),2:serial(departure)-serial(arrival),9:channel,10:status,11:base,12:tax,13:0,14:total,16:balance,20:status,21:channel})
+ Object.assign(row,{0:serial(arrival),1:serial(departure),2:serial(departure)-serial(arrival),9:channel,10:status,11:base,12:tax,13:0,14:total,15:paid,16:balance,20:status,21:channel})
  return row
 }
 test('assigns full seven-night reservation once to arrival day, including zero-arrival days',()=>{
@@ -49,4 +49,19 @@ test('reuses Expedia model at full stay value and handles leap-year calendar',()
  assert.equal(s.arrivalTotals.collect,10250)
  assert.equal(s.arrivalTotals.available,7314)
  assert.equal(s.totals.available,3657)
+})
+
+test('estimates pending modeled collections separately from gross balance and excludes unmodeled bookings',()=>{
+ const rows=[header,booking({base:12000,balance:0,paid:12000}),booking({channel:'expedia',base:10000,tax:2100}),booking({channel:'agoda',base:2000,tax:0}),booking({base:5000,balance:'',paid:2000}),booking({base:6000,balance:'',paid:''})]
+ const s=makeCashflow(rows,'2026-12')
+ assert.equal(s.arrivalTotals.collect,33250)
+ assert.equal(s.arrivalTotals.pendingCollect,13250)
+ assert.equal(s.arrivalTotals.pendingCollectUnknown,1)
+ assert.equal(s.dailyArrivals[19].pendingCollect,13250)
+ assert.equal(s.arrivalTotals.unmodeledGross,2000)
+})
+test('uses gross unpaid fraction on partial OTA payments and caps out-of-range balances',()=>{
+ const s=makeCashflow([header,booking({channel:'expedia',base:10000,tax:2100,balance:6050,paid:6050}),booking({base:4000,balance:9000}),booking({base:3000,balance:-100})],'2026-12')
+ assert.equal(s.arrivalTotals.pendingCollect,9125)
+ assert.equal(s.arrivalTotals.pendingCollectUnknown,0)
 })

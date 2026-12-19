@@ -26,15 +26,16 @@ function addReservation(g,r,f,name){
   const available=collect-reserveCommission-reserveTax
   const vals={modeledRevenue:b,modeledGross:gross,commission,commissionVat,withheldVat,withheldIsr,withheldOther,withheldCommission,collect,reserveCommission,reserveTax,available}
   for(const [k,v] of Object.entries(vals))g[k]+=v
+  return collect
 }
 export function makeCashflow(rows,period,summaryRevenue=null){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw Error('period')
- const headers={0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',16:'Saldo',20:'Estado normalizado',21:'Canal normalizado'}
+ const headers={0:'Entrada',1:'Salida',2:'Noches de estancia',9:'Canal',10:'Estado',11:'Ingreso de habitación',12:'Impuestos',13:'Cargos / Extras',14:'Total de reserva',15:'Monto pagado',16:'Saldo',20:'Estado normalizado',21:'Canal normalizado'}
  for(const [i,h] of Object.entries(headers))if(rows[0]?.[i]!==h)throw Error('sheet_schema')
  const start=(Date.parse(period+'-01T00:00:00Z')-epoch)/day
  const end=(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),1)-epoch)/day
  const groups=Object.fromEntries(names.map(n=>[n,empty()]))
- const arrivals=Array.from({length:end-start},(_,i)=>({date:new Date(epoch+(start+i)*day).toISOString().slice(0,10),...empty(),pendingBalance:0,balanceUnknown:0}))
+ const arrivals=Array.from({length:end-start},(_,i)=>({date:new Date(epoch+(start+i)*day).toISOString().slice(0,10),...empty(),pendingBalance:0,balanceUnknown:0,pendingCollect:0,pendingCollectUnknown:0}))
  for(const r of rows.slice(1)){
   if(/cancel|no[ _-]?show|no se present/i.test(String(r[20]??'')+' '+String(r[10]??'')))continue
   const a=finite(r[0]),z=finite(r[1]),n=finite(r[2])
@@ -42,10 +43,17 @@ export function makeCashflow(rows,period,summaryRevenue=null){
   const name=channel(r[21]||r[9])
   if(Math.floor(a)>=start&&Math.floor(a)<end){
    const daily=arrivals[Math.floor(a)-start]
-   addReservation(daily,r,1,name)
-   const balance=finite(r[16])
+   const collect=addReservation(daily,r,1,name)
+   const balance=finite(r[16]),paid=finite(r[15]),total=finite(r[14])
    if(balance===null)daily.balanceUnknown++
    else daily.pendingBalance+=Math.max(0,balance)
+   // Registered balances are gross. Allocate the modeled collection to the unpaid
+   // fraction of a reservation; never treat missing payment data as confirmed debt.
+   if(collect!==undefined&&total!==null&&total>0){
+    const outstanding=balance??(paid===null?null:total-paid)
+    if(outstanding===null)daily.pendingCollectUnknown++
+    else daily.pendingCollect+=Math.max(0,collect)*Math.min(1,Math.max(0,outstanding)/total)
+   }
   }
   const overlap=Math.max(0,Math.min(Math.floor(z),end)-Math.max(Math.floor(a),start))
   if(!overlap)continue
@@ -53,7 +61,7 @@ export function makeCashflow(rows,period,summaryRevenue=null){
  }
  const channels=names.map(name=>({name,...Object.fromEntries(Object.entries(groups[name]).map(([k,v])=>[k,round(v)]))}))
  const totals=Object.fromEntries(Object.keys(empty()).map(k=>[k,round(names.reduce((s,name)=>s+groups[name][k],0))]))
- const arrivalTotals=Object.fromEntries(['reservations','gross','collect','available','unmodeledGross','review','pendingBalance','balanceUnknown'].map(k=>[k,round(arrivals.reduce((s,d)=>s+d[k],0))]))
+ const arrivalTotals=Object.fromEntries(['reservations','gross','collect','available','unmodeledGross','review','pendingBalance','balanceUnknown','pendingCollect','pendingCollectUnknown'].map(k=>[k,round(arrivals.reduce((s,d)=>s+d[k],0))]))
  const dailyArrivals=arrivals.map(d=>({date:d.date,...Object.fromEntries(Object.keys(arrivalTotals).map(k=>[k,round(d[k])]))}))
  return {period,channels,totals,dailyArrivals,arrivalTotals,summaryRevenue,delta:summaryRevenue===null?null:round(totals.revenue-summaryRevenue),generatedAt:new Date().toISOString()}
 }
