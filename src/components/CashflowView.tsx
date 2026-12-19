@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { money, percent } from '../utils'
 import './CashflowView.css'
 
@@ -27,6 +28,7 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [revision,setRevision]=useState(0)
+ const [arrivalMode,setArrivalMode]=useState<'cumulative'|'individual'>('cumulative')
  useEffect(()=>{
   const controller=new AbortController()
   setLoading(true);setError('')
@@ -41,6 +43,11 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
  const t=snapshot?.totals
  const arrivalTotals=snapshot?.arrivalTotals
  const dailyArrivals=snapshot?.dailyArrivals??[]
+ let runningCents=0
+ const arrivalChartData=dailyArrivals.map(d=>{
+  runningCents+=Math.round(d.collect*100)
+  return {date:d.date,collect:d.collect,cumulative:runningCents/100}
+ })
  const dateLabel=(day:string)=>new Intl.DateTimeFormat('es-MX',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'))
  return <div className="page cashflow-page">
   <section className="page-heading"><div><button className="cashflow-back" onClick={onBack}><ArrowLeft size={15}/> Volver a Resumen</button><p className="eyebrow">TESORERÍA · PREVISIÓN</p><h1>Cashflow de ingresos</h1><p>{title} · Entradas por llegada y liquidaciones por estancia.</p></div><button className="cashflow-refresh" disabled={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={15}/> {loading?'Consultando…':'Actualizar'}</button></section>
@@ -70,13 +77,25 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
      <article><span>Saldo pendiente registrado</span><strong>{mx(arrivalTotals.pendingBalance)}</strong><small>{arrivalTotals.balanceUnknown?arrivalTotals.balanceUnknown+' reservas sin saldo informado':'Según HMS_IW'}</small></article>
      <article className="cashflow-net"><span>Disponible estimado</span><strong>{mx(arrivalTotals.available)}</strong><small>Después de comisiones e impuestos modelados</small></article>
     </div>
-    <p className="cashflow-scroll-hint">Desliza la tabla para ver el desglose diario completo.</p>
-    <div className="table-scroll" tabIndex={0} role="region" aria-label="Entradas diarias por fecha de llegada">
-     <table className="cashflow-arrival-table">
-      <thead><tr>{['Fecha de llegada','Reservas','Importe total','Saldo registrado','Cobro modelado','Disponible estimado','Sin conciliar'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead>
-      <tbody>{dailyArrivals.map(d=><tr key={d.date} className={d.reservations?'has-arrivals':'no-arrivals'}><th scope="row">{dateLabel(d.date)}</th><td>{d.reservations}</td><td><b>{mx(d.gross)}</b></td><td>{mx(d.pendingBalance)}{d.balanceUnknown>0&&<small>{d.balanceUnknown} sin dato</small>}</td><td>{d.reservations&&d.review===d.reservations?'—':mx(d.collect)}</td><td>{d.reservations&&d.review===d.reservations?'—':mx(d.available)}</td><td>{mx(d.unmodeledGross)}{d.review>0&&<small>{d.review} por revisar</small>}</td></tr>)}</tbody>
-      <tfoot><tr><th scope="row">Total del mes</th><td>{arrivalTotals.reservations}</td>{[arrivalTotals.gross,arrivalTotals.pendingBalance,arrivalTotals.collect,arrivalTotals.available,arrivalTotals.unmodeledGross].map((v,i)=><td key={i}><b>{mx(v)}</b></td>)}</tr></tfoot>
-     </table>
+    <div className="cashflow-arrival-chart">
+     <div className="cashflow-chart-toolbar">
+      <h3>Cobro modelado</h3>
+      <div className="cashflow-chart-modes" role="group" aria-label="Modo de proyección">
+       <button type="button" aria-pressed={arrivalMode==='cumulative'} onClick={()=>setArrivalMode('cumulative')}>Cumulativo</button>
+       <button type="button" aria-pressed={arrivalMode==='individual'} onClick={()=>setArrivalMode('individual')}>Individual</button>
+      </div>
+     </div>
+     <div className="cashflow-chart-plot" role="region" aria-label={arrivalMode==='cumulative'?'Cobros modelados acumulados por fecha':'Cobros modelados individuales por fecha'}>
+      <ResponsiveContainer width="100%" height="100%">
+       <LineChart data={arrivalChartData} margin={{top:12,right:16,bottom:8,left:0}}>
+        <CartesianGrid stroke="#e1d9ca" vertical={false}/>
+        <XAxis dataKey="date" tickFormatter={(day:string)=>Number(day.slice(8))+'/'+Number(day.slice(5,7))} minTickGap={16} tick={{fontSize:11,fill:'#6f6a61'}} tickLine={false} axisLine={{stroke:'#d8cdbd'}}/>
+        <YAxis width={64} tickFormatter={(value:number)=>'$'+(Math.abs(value)>=1000?Number((value/1000).toFixed(1))+'k':value)} tick={{fontSize:11,fill:'#6f6a61'}} tickLine={false} axisLine={false}/>
+        <Tooltip labelFormatter={(label)=>dateLabel(String(label))} formatter={(value)=>[mx(Number(value)),arrivalMode==='cumulative'?'Cobro acumulado':'Cobro del día']} contentStyle={{background:'#f8f5ee',border:'1px solid #d8cdbd',borderRadius:0}}/>
+        <Line type="linear" dataKey={arrivalMode==='cumulative'?'cumulative':'collect'} stroke="#667858" strokeWidth={2.5} dot={{r:2,fill:'#667858',strokeWidth:0}} activeDot={{r:5}} isAnimationActive={false}/>
+       </LineChart>
+      </ResponsiveContainer>
+     </div>
     </div>
    </article>}
   </>}
