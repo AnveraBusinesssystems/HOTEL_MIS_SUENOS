@@ -45,7 +45,7 @@ export const apiClient = {
   get,
   async post<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
     const paths: Record<string, ApiPath> = {
-      'reservations.payment': '/api/reservations', 'reservations.update': '/api/reservations',
+      'reservations.payment': '/api/reservations', 'reservations.refund': '/api/reservations', 'reservations.update': '/api/reservations',
       'cash.movement.create': '/api/cash', 'cash.movement.annul': '/api/cash',
       'cash.day.save': '/api/cash', 'cash.day.close': '/api/cash',
     }

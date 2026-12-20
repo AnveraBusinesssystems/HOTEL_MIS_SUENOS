@@ -79,6 +79,10 @@ export const hotelService = {
     return reservationsService.payment(reservationKey, amount, method, paymentId, category)
   },
 
+  refundReservation(...args: Parameters<typeof reservationsService.refund>) {
+    return reservationsService.refund(...args)
+  },
+
   updateReservation(reservationKey: string, changes: Partial<DashboardData['reservations'][number]>) {
     return reservationsService.update(reservationKey, changes)
   },

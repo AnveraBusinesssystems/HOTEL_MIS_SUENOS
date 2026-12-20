@@ -276,6 +276,14 @@ function App() {
     return true
   }
 
+  const refundFromCash = async (...args: Parameters<typeof hotelService.refundReservation>) => {
+    const saved = await hotelService.refundReservation(...args)
+    setData(current => current ? { ...current, reservations: current.reservations.map(row => row.subReservationId === saved.subReservationId ? saved : row) } : current)
+    await reloadCashAfterWrite()
+    setOperationLoaded(false)
+    return true
+  }
+
   const recordTourPayment = async (
     tourId: string, kind: Parameters<typeof hotelService.recordTourPayment>[1],
     amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', eventId: string,
@@ -712,7 +720,7 @@ function App() {
         inventoryReady={inventoryReady && !inventoryLoading}
         onInventoryPurchase={recordInventoryPurchase}
         onCreateCash={createCashMovement} onAnnulCash={annulCashMovement} onSaveCashDay={saveCashDay}
-        onCloseCashDay={closeCashDay} onPayReservation={payFromCash} onNotify={setToast}
+        onCloseCashDay={closeCashDay} onPayReservation={payFromCash} onRefundReservation={refundFromCash} onNotify={setToast}
       />}
       {active === 'Inventario' && <InventoryView
         role={role} items={data.inventory} requests={data.purchaseRequests}

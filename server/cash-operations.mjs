@@ -21,6 +21,12 @@ const mapping={
  'Anticipo de reserva':['Alojamiento','Reservas','Entrada'],
  'Venta de restaurante':['Alimentos y bebidas','Restaurante','Entrada'],
  'Otro ingreso':['Otros ingresos','Recepción','Entrada'],
+ 'Agua':['Agua','Administración','Salida'],
+ 'Cocina':['Cocina','Restaurante','Salida'],
+ 'Comisiones':['Comisiones','Administración','Salida'],
+ 'Gasto externo':['Gasto externo','Administración','Salida'],
+ 'Luz':['Luz','Administración','Salida'],
+ 'Salarios':['Nómina y honorarios','Administración','Salida'],
  'Mantenimiento':['Mantenimiento y reparaciones','Mantenimiento','Salida'],
  'Lavandería':['Lavandería','Lavandería','Salida'],
  'Servicios':['Servicios públicos','Administración','Salida'],
@@ -31,9 +37,9 @@ const mapping={
  'Reembolso':['Reembolsos','Recepción','Salida'],
  'Cobro de tour':['Tours y excursiones','Recepción','Entrada'],
 }
-const independent=['Venta de restaurante','Otro ingreso','Mantenimiento','Lavandería','Servicios','Gastos externos','Retiro de efectivo','Otro gasto']
+const independent=['Venta de restaurante','Otro ingreso','Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Salarios','Servicios','Gastos externos','Retiro de efectivo']
 const metadata=r=>{try{return JSON.parse(r[15])??{}}catch{return {}}}
-const category=r=>{const tag=metadata(r).category;if(mapping[tag]?.[0]===r[4])return tag;if(Object.hasOwn(mapping,r[4]))return r[4];return (r[4]==='Otros gastos'?'Otro gasto':Object.keys(mapping).find(k=>mapping[k][0]===r[4]&&mapping[k][2]===r[3]))??'Sin clasificar'}
+const category=r=>{const tag=metadata(r).category;if(mapping[tag]?.[0]===r[4])return tag;if(r[4]==='Comisiones bancarias')return 'Comisiones';if(Object.hasOwn(mapping,r[4]))return r[4];return (r[4]==='Otros gastos'?'Otro gasto':Object.keys(mapping).find(k=>mapping[k][0]===r[4]&&mapping[k][2]===r[3]))??'Sin clasificar'}
 const closed=r=>['Cerrado','Revisado'].includes(r?.[17])
 const rowIndex=(rows,table,i)=>HMS_TABLES[table].headerRow+i
 function unique(rows,predicate){const matches=rows.map((r,i)=>({r,i})).filter(({i,r})=>i>0&&predicate(r));requireThat(matches.length<=1,'Registros duplicados en la hoja; se requiere conciliación.');return matches[0]}
@@ -44,24 +50,32 @@ function configCategory(config,cat,type,method){const canonical=mapping[cat]?.[0
 async function config(tx){const [categories,departments,methods]=await tx.readRanges([HMS_CONFIG_RANGES.financialCategories,HMS_CONFIG_RANGES.departments,HMS_CONFIG_RANGES.paymentMethods]);return {categories,departments,methods}}
 function reservation(rows,key){str(key,200);const found=unique(rows,r=>r[0]===key);requireThat(found,'Reserva no encontrada.');const data=makeReservations([rows[0],found.r]).reservations[0];requireThat(data,'Reserva inválida.');return {...found,data}}
 function movementValues({mid,stamp,day,type,canonical,department,description,method,amount,key,principal,meta}){return {A:mid,B:stamp,C:day,D:type,E:canonical,F:department,G:description,H:method,I:amount,J:key??null,M:principal.id,N:'Activo',P:JSON.stringify(meta),Q:stamp,U:'Manual'}}
-function checkPaymentExisting(existing,request,res,amount){const r=existing.r,meta=metadata(r);requireThat(r[9]===request.reservationKey&&cents(r[8])===amount&&r[7]===request.method&&category(r)===(request.category??'Pago de reserva')&&r[13]==='Activo'&&Number.isSafeInteger(meta.paidAfter)&&cents(res.r[21])!==null&&cents(res.r[21])>=meta.paidAfter,'ID de pago existente requiere conciliación; no repetir el cobro.')}
+function checkLinkedExisting(existing,request,amount,{refund,cat,description,refundDay}){
+ const r=existing.r,meta=metadata(r)
+ requireThat(r[9]===request.reservationKey&&cents(r[8])===amount&&r[7]===request.method&&category(r)===cat&&r[3]===(refund?'Salida':'Entrada')&&r[13]==='Activo'&&Number.isSafeInteger(meta.paidBefore)&&Number.isSafeInteger(meta.paidAfter)&&meta.paidBefore>=0&&meta.paidAfter>=0&&Math.abs(meta.paidAfter-meta.paidBefore)===amount&&(refund?meta.paidAfter<meta.paidBefore&&r[6]===description&&r[2]===refundDay:meta.paidAfter>meta.paidBefore),'ID de movimiento existente requiere conciliación; no repetir la operación.')
+}
 export async function reservationAction(tx,request,principal,now=new Date()){
  const rows=await tx.readTable(R),res=reservation(rows,request.reservationKey),{day,stamp}=clock(now)
- if(request.action==='reservations.payment'){
-  const amount=money(request.amount,true),mid=id(request.paymentId),cat=request.category??'Pago de reserva'
-  requireThat(['Pago de reserva','Anticipo de reserva'].includes(cat),'Categoría de pago inválida.')
+ if(['reservations.payment','reservations.refund'].includes(request.action)){
+  const refund=request.action==='reservations.refund',type=refund?'Salida':'Entrada'
+  const amount=money(request.amount,true),mid=id(refund?request.refundId:request.paymentId),cat=refund?'Reembolso':request.category??'Pago de reserva'
+  requireThat(refund||['Pago de reserva','Anticipo de reserva'].includes(cat),'Categoría de pago inválida.')
+  const description=refund?str(request.reason,500):cat+' '+request.reservationKey
+  const refundDay=refund?serial(request.date):null
+  if(refund)requireThat(request.confirmed===true,'Confirma que el importe fue devuelto realmente.')
   const ledger=await tx.readTable(M),closures=await tx.readTable(C)
   makeCash(ledger,closures,now)
   const duplicate=unique(ledger,r=>r[0]===mid)
-  if(duplicate){checkPaymentExisting(duplicate,request,res,amount);return res.data}
-  requireThat(!['Cancelada','No show','Desconocido'].includes(res.data.status),'No se puede cobrar esta reserva.')
+  if(duplicate){checkLinkedExisting(duplicate,request,amount,{refund,cat,description,refundDay});return res.data}
+  if(refund)requireThat(refundDay===day,'Los reembolsos se registran en la fecha operativa actual.')
+  requireThat(refund?res.data.status!=='Desconocido':!['Cancelada','No show','Desconocido'].includes(res.data.status),refund?'Estado de reserva no reconocido; concilia antes de reembolsar.':'No se puede cobrar esta reserva.')
   const paid=cents(res.r[21]),total=cents(res.r[20]),balance=cents(res.r[22])
-  requireThat(paid!==null&&total!==null&&balance!==null&&paid+balance===total,'Saldo histórico sin conciliar; revisa RESERVAS antes de registrar el pago.')
-  requireThat(amount<=balance,'El pago supera el saldo pendiente.')
+  requireThat(paid!==null&&total!==null&&balance!==null&&paid+balance===total,'Saldo histórico sin conciliar; revisa RESERVAS antes de registrar el movimiento.')
+  requireThat(amount<=(refund?paid:balance),refund?'El reembolso supera el monto pagado.':'El pago supera el saldo pendiente.')
   openDay(closures,day)
-  const [canonical,department]=configCategory(await config(tx),cat,'Entrada',request.method)
-  const nextPaid=paid+amount,nextBalance=balance-amount
-  await tx.commit([{table:R,row:rowIndex(rows,R,res.i),values:{V:nextPaid/100,W:nextBalance/100,Z:stamp}},{table:M,row:slot(ledger,M),values:movementValues({mid,stamp,day,type:'Entrada',canonical,department,description:cat+' '+request.reservationKey,method:request.method,amount:amount/100,key:request.reservationKey,principal,meta:{category:cat,paidBefore:paid,paidAfter:nextPaid}})}])
+  const [canonical,department]=configCategory(await config(tx),cat,type,request.method)
+  const nextPaid=paid+(refund?-amount:amount),nextBalance=balance+(refund?amount:-amount)
+  await tx.commit([{table:R,row:rowIndex(rows,R,res.i),values:{V:nextPaid/100,W:nextBalance/100,Z:stamp}},{table:M,row:slot(ledger,M),values:movementValues({mid,stamp,day,type,canonical,department,description,method:request.method,amount:amount/100,key:request.reservationKey,principal,meta:{category:cat,paidBefore:paid,paidAfter:nextPaid}})}])
   return {...res.data,paid:nextPaid/100,sourceBalance:nextBalance/100,paymentKnown:true}
  }
  requireThat(request.action==='reservations.update','Acción no permitida.')

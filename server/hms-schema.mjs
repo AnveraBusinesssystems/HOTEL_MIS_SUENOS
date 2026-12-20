@@ -454,7 +454,7 @@ export const HMS_CONFIG_RANGES = Object.freeze({
  roles:'CONFIGURACION!L5:P12',
  rooms:'CONFIGURACION!A18:E',
  paymentMethods:'CONFIGURACION!G18:I21',
- financialCategories:'CONFIGURACION!K18:P33',
+ financialCategories:'CONFIGURACION!K18:P38',
  staffOptions:'CONFIGURACION!G40:I62',
 })
 export const HMS_SYNC_TABLE='HMS_SYNC_STATE'

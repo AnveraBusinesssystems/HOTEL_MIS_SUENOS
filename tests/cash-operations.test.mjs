@@ -12,8 +12,8 @@ function fake(){
  const data={RESERVAS:[HMS_TABLES.RESERVAS.headers,row],MOVIMIENTOS_CAJA:[HMS_TABLES.MOVIMIENTOS_CAJA.headers],CIERRES_CAJA:[HMS_TABLES.CIERRES_CAJA.headers]}
  const ranges={
  [HMS_CONFIG_RANGES.rooms]:[['Habitación'],['NAY-17','NAY','','','Sí']],
- [HMS_CONFIG_RANGES.financialCategories]:[['ID'],['ING','Alojamiento','Entrada','Recepción y Reservas','','Sí'],['MANT','Mantenimiento y reparaciones','Salida','Mantenimiento y Alberca','','Sí']],
- [HMS_CONFIG_RANGES.departments]:[['ID'],['REC','Recepción y Reservas','','Sí'],['MAN','Mantenimiento y Alberca','','Sí']],
+ [HMS_CONFIG_RANGES.financialCategories]:[['ID'],['ING','Alojamiento','Entrada','Recepción y Reservas','','Sí'],['MANT','Mantenimiento y reparaciones','Salida','Mantenimiento y Alberca','','Sí'],['ADM','Reembolsos','Ambos','Administración y Finanzas','','Sí'],['S','Nómina y honorarios','Salida','Administración y Finanzas','','Sí'],['AG','Agua','Salida','Administración y Finanzas','','Sí'],['LU','Luz','Salida','Administración y Finanzas','','Sí'],['CO','Comisiones','Salida','Administración y Finanzas','','Sí'],['GX','Gasto externo','Salida','Administración y Finanzas','','Sí'],['CK','Cocina','Salida','Alimentos y Bebidas / Cocina','','Sí'],['LAV','Lavandería','Salida','Lavandería','','Sí'],['SER','Servicios públicos','Salida','Administración y Finanzas','','Sí'],['OT','Otros gastos','Salida','Operación General','','Sí']],
+ [HMS_CONFIG_RANGES.departments]:[['ID'],['REC','Recepción y Reservas','','Sí'],['MAN','Mantenimiento y Alberca','','Sí'],['ADM','Administración y Finanzas','','Sí'],['CO','Alimentos y Bebidas / Cocina','','Sí'],['LAV','Lavandería','','Sí'],['GEN','Operación General','','Sí']],
  [HMS_CONFIG_RANGES.paymentMethods]:[['Método'],['Efectivo','Caja','Sí'],['Tarjeta','Banco','Sí']]
  }
  const commits=[]
@@ -66,4 +66,36 @@ test('new operational endpoints require session',async()=>{
   const res={setHeader(){},status(n){this.code=n;return this},json(){return this}}
   await handler({method:'POST',headers:{},body:{}},res);assert.equal(res.code,401)
  }
+})
+
+const refund={action:'reservations.refund',reservationKey:'CB|1',amount:150,method:'Tarjeta',refundId:cashId,reason:'Devolución parcial confirmada',date:'2026-12-20',confirmed:true}
+test('refund reduces paid and increases the balance, commits the linked expense once',async()=>{
+ const tx=fake();const result=await reservationAction(tx,refund,principal,now)
+ assert.equal(result.paid,50);assert.equal(result.sourceBalance,950)
+ assert.equal(tx.commits.length,1);assert.equal(tx.commits[0].length,2)
+ const movement=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[0]
+ assert.equal(movement.category,'Reembolso');assert.equal(movement.type,'Salida');assert.equal(movement.reservationId,'CB|1');assert.equal(movement.amount,150)
+ await reservationAction(tx,refund,principal,now);assert.equal(tx.commits.length,1)
+ await assert.rejects(reservationAction(tx,{...refund,amount:100},principal,now),/conciliación/)
+ await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:cashId,reason:'Error'},principal,now),/origen/)
+})
+test('refund may reimburse canceled guests but rejects excess, unknown balance, closed day or missing confirmation',async()=>{
+ const canceled=fake();Object.assign(canceled.row,{16:'cancelled',26:'Cancelada'})
+ assert.equal((await reservationAction(canceled,refund,principal,now)).paid,50)
+ for(const request of [{...refund,amount:201},{...refund,confirmed:false},{...refund,date:'2026-12-19'}]){
+  const tx=fake();await assert.rejects(reservationAction(tx,request,principal,now));assert.equal(tx.commits.length,0)
+ }
+ const unknown=fake();unknown.row[21]='';await assert.rejects(reservationAction(unknown,refund,principal,now),/conciliar/)
+ const closed=fake();await cashAction(closed,{action:'cash.day.save',date:'2026-12-20',openingCash:0,countedCash:0},principal,now);await cashAction(closed,{action:'cash.day.close',date:'2026-12-20'},principal,now)
+ await assert.rejects(reservationAction(closed,refund,principal,now),/cerrado/)
+})
+test('a payment retry after a later refund never duplicates or falsely compares balance monotonically',async()=>{
+ const tx=fake();await reservationAction(tx,payment,principal,now)
+ await reservationAction(tx,{...refund,amount:400},principal,now)
+ const result=await reservationAction(tx,payment,principal,now);assert.equal(result.paid,100);assert.equal(tx.commits.length,2)
+})
+test('each independent category stores and returns its intended label',async()=>{
+ const categories=['Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Salarios','Servicios']
+ for(const category of categories){const tx=fake();await cashAction(tx,{...move,movement:{...move.movement,category}},principal,now);const item=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[0];assert.equal(item.category,category);assert.equal(item.type,'Salida')}
+ const tx=fake();await assert.rejects(cashAction(tx,{...move,movement:{...move.movement,category:'Reembolso'}},principal,now),/origen/)
 })

@@ -16,6 +16,8 @@ export const reservationsService = {
   },
   payment: (reservationKey: string, amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', paymentId: string, category: 'Pago de reserva' | 'Anticipo de reserva' = 'Pago de reserva') =>
     apiClient.post<Reservation>('reservations.payment', { reservationKey, amount, method, paymentId, category }),
+  refund: (reservationKey: string, amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', refundId: string, reason: string, date: string, confirmed: boolean) =>
+    apiClient.post<Reservation>('reservations.refund', { reservationKey, amount, method, refundId, reason, date, confirmed }),
   update: (reservationKey: string, changes: Partial<Reservation>) => {
     const serializedChanges = Object.prototype.hasOwnProperty.call(changes, 'roomNumber')
       ? { ...changes, roomNumber: changes.roomNumber ?? null }

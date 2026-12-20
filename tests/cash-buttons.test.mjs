@@ -7,7 +7,15 @@ const noop=()=>{}
 test('Caja renders entry and expense buttons enabled without an initial read, but protects closed days and existing records',async()=>{
  const vite=await createServer({configFile:false,optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true,hmr:false},appType:'custom'})
  try{
-  const {CashView}=await vite.ssrLoadModule('/src/components/CashView.tsx')
+  const {CashView,MovementDialog,expenseCategories}=await vite.ssrLoadModule('/src/components/CashView.tsx')
+  assert.deepEqual(expenseCategories,['Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Reembolso','Salarios','Servicios'])
+  assert.deepEqual(expenseCategories,[...expenseCategories].sort((a,b)=>a.localeCompare(b,'es')))
+  const draft={type:'Salida',amount:'50',paymentMethod:'Efectivo',category:'Reembolso',description:'Refund',reservationId:'CB|1',confirmedRefund:false,purchaseRequestId:'',supplier:'',place:'',purchaseItems:[]}
+  const reservation={subReservationId:'CB|1',id:'1',guestName:'Huésped',checkIn:'2026-12-19',checkOut:'2026-12-20',total:100,paid:100}
+  const dialog=confirmedRefund=>renderToStaticMarkup(React.createElement(MovementDialog,{draft:{...draft,confirmedRefund},reservations:[],refundableReservations:[reservation],inventory:[],error:'',saving:false,canWrite:true,inventoryReady:false,onChange:noop,onSwitchType:noop,onClose:noop,onSave:noop}))
+  assert.match(dialog(false),/disabled="">Registrar reembolso/)
+  assert.doesNotMatch(dialog(true),/disabled="">Registrar reembolso/)
+  assert.match(dialog(true),/Máximo a devolver/)
   const props={role:'Dueño',reservations:[],movements:[],days:[],inventory:[],purchaseRequests:[],
     canWrite:true,readReady:false,readLoading:false,readError:'Lectura interrumpida',
     onRetryRead:noop,inventoryReady:false,onNotify:noop,onPurchaseRequestOpened:noop}

@@ -34,6 +34,7 @@ interface CashViewProps {
   onInventoryPurchase: (input: InventoryPurchaseInput, purchaseId: string) => Promise<boolean>
   onCreateCash: (movement: CashNewMovement, movementId: string) => Promise<boolean>
   onPayReservation: (reservationKey: string, amount: number, method: CashPaymentMethod, paymentId: string, category: 'Pago de reserva' | 'Anticipo de reserva') => Promise<boolean>
+  onRefundReservation: (reservationKey: string, amount: number, method: CashPaymentMethod, refundId: string, reason: string, date: string, confirmed: boolean) => Promise<boolean>
   onAnnulCash: (movementId: string, reason: string) => Promise<boolean>
   onSaveCashDay: (date: string, fields: { openingCash?: number; countedCash?: number }) => Promise<boolean>
   onCloseCashDay: (date: string, note: string, acceptDifference: boolean) => Promise<boolean>
@@ -47,6 +48,7 @@ type Draft = {
   category: CashMovementCategory
   description: string
   reservationId: string
+  confirmedRefund: boolean
   purchaseRequestId: string
   supplier: string
   place: string
@@ -61,7 +63,7 @@ function operationalToday() {
 }
 
 const incomeCategories: CashMovementCategory[] = ['Pago de reserva', 'Anticipo de reserva', 'Venta de restaurante', 'Otro ingreso']
-const expenseCategories: CashMovementCategory[] = ['Compra de inventario', 'Mantenimiento', 'Lavandería', 'Servicios', 'Reembolso', 'Gastos externos', 'Retiro de efectivo', 'Otro gasto']
+export const expenseCategories: CashMovementCategory[] = ['Agua', 'Cocina', 'Comisiones', 'Gasto externo', 'Lavandería', 'Luz', 'Mantenimiento', 'Otro gasto', 'Reembolso', 'Salarios', 'Servicios']
 const methods: CashPaymentMethod[] = ['Efectivo', 'Tarjeta', 'Transferencia']
 const newPurchaseItem = () => ({ id: crypto.randomUUID(), product: '', quantity: '', unit: '', total: '' })
 const areaForCategory: Record<CashMovementCategory, CashArea> = {
@@ -70,6 +72,12 @@ const areaForCategory: Record<CashMovementCategory, CashArea> = {
   'Venta de restaurante': 'Restaurante',
   'Otro ingreso': 'Recepción',
   'Compra de inventario': 'Administración',
+  Agua: 'Administración',
+  Cocina: 'Restaurante',
+  Comisiones: 'Administración',
+  'Gasto externo': 'Administración',
+  Luz: 'Administración',
+  Salarios: 'Administración',
   Mantenimiento: 'Mantenimiento',
   Lavandería: 'Lavandería',
   Servicios: 'Administración',
@@ -91,6 +99,7 @@ const freshDraft = (type: CashMovementType): Draft => ({
   category: type === 'Entrada' ? 'Pago de reserva' : 'Mantenimiento',
   description: '',
   reservationId: '',
+  confirmedRefund: false,
   purchaseRequestId: '',
   supplier: '',
   place: '',
@@ -103,7 +112,7 @@ const balance = (reservation: Reservation) => Math.max(0, reservation.total - re
 export function CashView({
   role, reservations, movements, days, inventory, purchaseRequests, initialPurchaseRequestId,
   onReservationsChange, onMovementsChange, onDaysChange, onInventoryChange,
-  onPurchaseRequestsChange, onPurchaseRequestOpened, canWrite, readReady, readLoading, readError, onRetryRead, inventoryReady, onInventoryPurchase, onCreateCash, onPayReservation, onAnnulCash, onSaveCashDay, onCloseCashDay, onNotify,
+  onPurchaseRequestsChange, onPurchaseRequestOpened, canWrite, readReady, readLoading, readError, onRetryRead, inventoryReady, onInventoryPurchase, onCreateCash, onPayReservation, onRefundReservation, onAnnulCash, onSaveCashDay, onCloseCashDay, onNotify,
 }: CashViewProps) {
   const today = operationalToday()
   const [selectedDate, setSelectedDate] = useState(operationalToday)
@@ -137,6 +146,7 @@ export function CashView({
   const outstanding = knownReservations.reduce((sum, item) => sum + balance(item), 0)
   const unknownBalances = reservations.filter(item => activeReservation(item) && item.paymentKnown === false).length
   const pendingReservations = knownReservations.filter(item => balance(item) > 0).sort((a, b) => balance(b) - balance(a))
+  const refundableReservations = reservations.filter(item => item.paymentKnown !== false && item.status !== 'Desconocido' && item.paid > 0 && Number.isFinite(item.sourceBalance) && item.sourceBalance! >= 0 && Math.abs(item.total - item.paid - item.sourceBalance!) < .005).sort((a,b) => b.checkIn.localeCompare(a.checkIn))
   const readyPurchaseRequests = purchaseRequests.filter(item => item.status === 'Tomada en cuenta')
   const hasCashData = readReady
   const unverifiedMovements = dayMovements.filter(item => item.status === 'Por revisar')
@@ -180,7 +190,7 @@ export function CashView({
   const expensesByCategory = useMemo(() => {
     const totals = new Map<CashMovementCategory, number>()
     activeMovements.filter(item => item.type === 'Salida').forEach(item => totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount))
-    return [...totals.entries()].sort((a, b) => b[1] - a[1])
+    return [...totals.entries()].sort((a, b) => a[0].localeCompare(b[0],'es'))
   }, [activeMovements])
 
   const filtered = dayMovements.filter(item => {
@@ -216,18 +226,33 @@ export function CashView({
       return
     }
     const linksReservation = draft.type === 'Entrada' && ['Pago de reserva', 'Anticipo de reserva'].includes(draft.category)
+    const isRefund = draft.type === 'Salida' && draft.category === 'Reembolso'
     const reservation = reservations.find(item => item.subReservationId === draft.reservationId)
-    if (linksReservation && selectedDate !== today) {
-      setFormError('Los pagos de reservas se registran en la fecha operativa actual, no de forma retroactiva.')
+    if ((linksReservation || isRefund) && selectedDate !== today) {
+      setFormError('Los pagos y reembolsos de reservas se registran en la fecha operativa actual, no de forma retroactiva.')
       return
     }
-    if (linksReservation && (!reservation || reservation.paymentKnown === false)) {
+    if ((linksReservation || isRefund) && (!reservation || reservation.paymentKnown === false)) {
       setFormError('Selecciona una reserva conciliada con monto pagado conocido.')
       return
     }
-    if (reservation && amount > balance(reservation)) {
+    if (linksReservation && reservation && amount > balance(reservation)) {
       setFormError(`El pago supera el saldo de ${money(balance(reservation))}.`)
       return
+    }
+    if (isRefund) {
+      if (!reservation || !refundableReservations.some(item => item.subReservationId === reservation.subReservationId)) {
+        setFormError('Selecciona una reserva con monto pagado y saldo conciliados.')
+        return
+      }
+      if (amount > reservation.paid) {
+        setFormError('El reembolso supera el importe pagado de ' + money(reservation.paid) + '.')
+        return
+      }
+      if (!draft.confirmedRefund) {
+        setFormError('Confirma que el importe ya fue devuelto al huésped.')
+        return
+      }
     }
     if (!draft.description.trim()) {
       setFormError('Indica un concepto para el movimiento.')
@@ -255,8 +280,8 @@ export function CashView({
     }
     const allowedIndependent = draft.type === 'Entrada'
       ? ['Venta de restaurante', 'Otro ingreso']
-      : ['Mantenimiento','Lavandería','Servicios','Gastos externos','Retiro de efectivo','Otro gasto']
-    if (!linksReservation && !isInventory && !allowedIndependent.includes(draft.category)) {
+      : expenseCategories.filter(category => category !== 'Reembolso')
+    if (!linksReservation && !isRefund && !isInventory && !allowedIndependent.includes(draft.category)) {
       setFormError('Este movimiento requiere conectar Inventario, Tours o el flujo especializado correspondiente.')
       return
     }
@@ -271,6 +296,8 @@ export function CashView({
             items:draft.purchaseItems.map(item => ({product:item.product,quantity:Number(item.quantity),unit:item.unit,total:Number(item.total)})),
             method:draft.paymentMethod, description:draft.description.trim(), supplier:draft.supplier.trim(), place:draft.place.trim(),
           }, id)
+        : isRefund && reservation
+        ? await onRefundReservation(reservation.subReservationId,amount,draft.paymentMethod,id,draft.description.trim(),selectedDate,draft.confirmedRefund)
         : linksReservation && reservation
         ? await onPayReservation(reservation.subReservationId,amount,draft.paymentMethod,id,
             draft.category as 'Pago de reserva' | 'Anticipo de reserva')
@@ -281,7 +308,7 @@ export function CashView({
       if (ok) {
         retry.current = null
         setDraft(null)
-        onNotify(`${draft.type} registrada en Google Sheets · ${money(amount)}`)
+        onNotify(isRefund ? 'Reembolso registrado en Caja y reserva · ' + money(amount) : `${draft.type} registrada en Google Sheets · ${money(amount)}`)
       } else setFormError('No se confirmó el registro del movimiento.')
     } catch (error) {
       console.warn('Movimiento de caja no confirmado',error)
@@ -423,14 +450,15 @@ export function CashView({
       </aside>
     </section>
 
-    {draft && <MovementDialog draft={draft} reservations={pendingReservations} inventory={inventory} error={formError} saving={saving} canWrite={allowNewMovement} inventoryReady={inventoryReady} onChange={setDraft} onSwitchType={switchDraftType} onClose={() => {setDraft(null);retry.current=null}} onSave={() => void saveMovement()}/>}
+    {draft && <MovementDialog draft={draft} reservations={pendingReservations} refundableReservations={refundableReservations} inventory={inventory} error={formError} saving={saving} canWrite={allowNewMovement} inventoryReady={inventoryReady} onChange={setDraft} onSwitchType={switchDraftType} onClose={() => {if (!saving) {setDraft(null);retry.current=null}}} onSave={() => void saveMovement()}/>}
     {selectedMovement && <MovementDetail movement={selectedMovement} canAnnul={canAnnul && allowCashWrite && !saving} onClose={() => setSelectedMovement(null)} onAnnul={reason => void annul(selectedMovement,reason)}/>}
   </section>
 }
 
-function MovementDialog({ draft, reservations, inventory, error, saving, canWrite, inventoryReady, onChange, onSwitchType, onClose, onSave }: {
+export function MovementDialog({ draft, reservations, refundableReservations, inventory, error, saving, canWrite, inventoryReady, onChange, onSwitchType, onClose, onSave }: {
   draft: Draft
   reservations: Reservation[]
+  refundableReservations: Reservation[]
   inventory: InventoryItem[]
   error: string
   saving: boolean
@@ -441,8 +469,14 @@ function MovementDialog({ draft, reservations, inventory, error, saving, canWrit
   onClose: () => void
   onSave: () => void
 }) {
-  const categories = draft.type === 'Entrada' ? incomeCategories : expenseCategories
-  const linkedReservation = reservations.find(item => item.subReservationId === draft.reservationId)
+  const [refundSearch, setRefundSearch] = useState('')
+  const categories = draft.type === 'Entrada' ? incomeCategories : draft.category === 'Compra de inventario' ? ['Compra de inventario' as CashMovementCategory, ...expenseCategories] : expenseCategories
+  const isRefund = draft.type === 'Salida' && draft.category === 'Reembolso'
+  const refundMatches = refundableReservations.filter(item => !refundSearch.trim() || [item.guestName, item.id, item.subReservationId, item.checkIn, item.checkOut].some(value => String(value ?? '').toLowerCase().includes(refundSearch.trim().toLowerCase())))
+  const refundOptions = refundMatches.slice(0, 80)
+  const selectedRefund = refundableReservations.find(item => item.subReservationId === draft.reservationId)
+  if (selectedRefund && !refundOptions.some(item => item.subReservationId === selectedRefund.subReservationId)) refundOptions.unshift(selectedRefund)
+  const linkedReservation = (isRefund ? refundableReservations : reservations).find(item => item.subReservationId === draft.reservationId)
   const needsReservation = draft.type === 'Entrada' && ['Pago de reserva', 'Anticipo de reserva'].includes(draft.category)
   const isInventory = draft.type === 'Salida' && draft.category === 'Compra de inventario'
   const invoiceTotal = draft.purchaseItems.reduce((sum, item) => sum + Number(item.total || 0), 0)
@@ -452,6 +486,7 @@ function MovementDialog({ draft, reservations, inventory, error, saving, canWrit
     ...draft,
     category,
     reservationId: '',
+    confirmedRefund: false,
     purchaseRequestId: category === 'Compra de inventario' ? draft.purchaseRequestId : '',
     purchaseItems: category === 'Compra de inventario'
       ? draft.purchaseItems.length ? draft.purchaseItems : [newPurchaseItem()]
@@ -470,9 +505,11 @@ function MovementDialog({ draft, reservations, inventory, error, saving, canWrit
     <div className="cash-type-switch"><button className={draft.type === 'Entrada' ? 'active income' : ''} onClick={() => onSwitchType('Entrada')}>Entrada</button><button className={draft.type === 'Salida' ? 'active expense' : ''} onClick={() => onSwitchType('Salida')}>Salida</button></div>
     <div className="cash-form">
       {draft.purchaseRequestId && <div className="linked-purchase-request full"><FileText size={16}/><p><b>Compra ligada a {draft.purchaseRequestId}</b><span>Esta factura es editable: ajusta, elimina o añade productos según lo comprado realmente. La solicitud original no cambiará.</span></p></div>}
-      <label className="full"><span>Categoría</span><select value={draft.category} onChange={event => changeCategory(event.target.value as CashMovementCategory)}>{categories.map(item => <option key={item} disabled={(item === 'Compra de inventario' && !inventoryReady) || item === 'Reembolso'}>{item}{(item === 'Compra de inventario' && !inventoryReady) || item === 'Reembolso' ? ' · pendiente' : ''}</option>)}</select></label>
+      <label className="full"><span>Categoría</span><select value={draft.category} onChange={event => changeCategory(event.target.value as CashMovementCategory)}>{categories.map(item => <option key={item} disabled={item === 'Compra de inventario' && !inventoryReady}>{item}{item === 'Compra de inventario' && !inventoryReady ? ' · pendiente' : ''}</option>)}</select></label>
       {needsReservation && <label className="full"><span>Reserva pendiente de pago</span><select value={draft.reservationId} onChange={event => onChange({ ...draft, reservationId: event.target.value })}><option value="">Seleccionar reserva…</option>{reservations.map(item => <option key={item.subReservationId} value={item.subReservationId}>{item.guestName} · {item.roomNumber ?? item.roomType} · saldo {money(balance(item))}</option>)}</select></label>}
-      {linkedReservation && <div className="reservation-payment-preview full"><span><small>Huésped</small><b>{linkedReservation.guestName}</b></span><span><small>Total</small><b>{money(linkedReservation.total)}</b></span><span><small>Pagado</small><b>{money(linkedReservation.paid)}</b></span><span><small>Saldo máximo</small><b>{money(balance(linkedReservation))}</b></span></div>}
+      {isRefund && <><label className="full"><span>Buscar reserva para reembolso</span><input value={refundSearch} onChange={event => setRefundSearch(event.target.value)} placeholder="Nombre, ID o fecha de entrada"/></label>
+      <label className="full"><span>Reserva a reembolsar</span><select value={draft.reservationId} onChange={event => onChange({ ...draft, reservationId: event.target.value, confirmedRefund:false })}><option value="">Seleccionar reserva…</option>{refundOptions.map(item => <option key={item.subReservationId} value={item.subReservationId}>{item.guestName} · {item.checkIn} · pagado {money(item.paid)}</option>)}</select>{refundMatches.length > 80 && <small>Se muestran las 80 más recientes. Busca por nombre o ID.</small>}{!refundOptions.length && <small>No se encontraron reservas con pagos conciliados.</small>}</label></>}
+      {linkedReservation && <div className="reservation-payment-preview full"><span><small>Huésped</small><b>{linkedReservation.guestName}</b></span><span><small>Total</small><b>{money(linkedReservation.total)}</b></span><span><small>Pagado</small><b>{money(linkedReservation.paid)}</b></span><span><small>{isRefund ? 'Máximo a devolver' : 'Saldo máximo'}</small><b>{money(isRefund ? linkedReservation.paid : balance(linkedReservation))}</b></span></div>}
       {isInventory && <><label className="full"><span>Proveedor (opcional)</span><input value={draft.supplier} maxLength={100} onChange={event => onChange({...draft,supplier:event.target.value})} placeholder="Proveedor"/></label><label className="full"><span>Establecimiento (opcional)</span><input value={draft.place} maxLength={100} onChange={event => onChange({...draft,place:event.target.value})} placeholder="Lugar de compra"/></label></>}
       {isInventory ? <section className="invoice-items full">
         <header><div><span>PRODUCTO</span><span>CANTIDAD</span><span>UNIDAD</span><span>TOTAL</span><span></span></div></header>
@@ -484,12 +521,13 @@ function MovementDialog({ draft, reservations, inventory, error, saving, canWrit
           <button type="button" disabled={draft.purchaseItems.length === 1} onClick={() => removePurchaseItem(item.id)} aria-label={`Quitar producto ${index + 1}`}><Trash2 size={14}/></button>
         </div>)}
         <footer><button type="button" onClick={() => onChange({ ...draft, purchaseItems: [...draft.purchaseItems, newPurchaseItem()] })}><Plus size={14}/> Añadir producto</button><div><span>TOTAL DE LA FACTURA</span><strong>{money(invoiceTotal)}</strong></div></footer>
-      </section> : <label><span>Monto total</span><div className="amount-input"><i>$</i><input type="number" min="0" max={linkedReservation ? balance(linkedReservation) : undefined} value={draft.amount} onChange={event => onChange({ ...draft, amount: event.target.value })} placeholder="0.00"/></div></label>}
-      <label className={isInventory ? 'full invoice-payment-method' : ''}><span>Método de pago {isInventory && 'de toda la factura'}</span><select value={draft.paymentMethod} onChange={event => onChange({ ...draft, paymentMethod: event.target.value as CashPaymentMethod })}>{methods.map(item => <option key={item}>{item}</option>)}</select></label>
+      </section> : <label><span>Monto total</span><div className="amount-input"><i>$</i><input type="number" min="0" max={linkedReservation ? isRefund ? linkedReservation.paid : balance(linkedReservation) : undefined} value={draft.amount} onChange={event => onChange({ ...draft, amount: event.target.value, confirmedRefund:false })} placeholder="0.00"/></div></label>}
+      <label className={isInventory ? 'full invoice-payment-method' : ''}><span>Método de pago {isInventory && 'de toda la factura'}</span><select value={draft.paymentMethod} onChange={event => onChange({ ...draft, paymentMethod: event.target.value as CashPaymentMethod, confirmedRefund:false })}>{methods.map(item => <option key={item}>{item}</option>)}</select></label>
       <label className="full"><span>Concepto / motivo</span><textarea value={draft.description} onChange={event => onChange({ ...draft, description: event.target.value })} placeholder={draft.type === 'Entrada' ? 'Ej. Pago restante de hospedaje' : 'Ej. Compra de insumos para desayunos'}/></label>
+      {isRefund && <label className="full"><input style={{width:'auto',height:'auto',marginRight:8}} type="checkbox" checked={draft.confirmedRefund} onChange={event => onChange({...draft,confirmedRefund:event.target.checked})}/> Confirmo que ya devolví el dinero. Este registro no realiza una transferencia; reduce el monto pagado y registra la salida en Caja.</label>}
       {error && <div className="cash-form-error full"><AlertTriangle size={14}/>{error}</div>}
     </div>
-    <footer><button onClick={onClose}>Cancelar</button><button className="primary-action" disabled={saving || !canWrite} onClick={onSave}>{saving ? 'Guardando…' : `Registrar ${draft.type.toLowerCase()}`}</button></footer>
+    <footer><button onClick={onClose}>Cancelar</button><button className="primary-action" disabled={saving || !canWrite || (isRefund && (!linkedReservation || !draft.confirmedRefund))} onClick={onSave}>{saving ? 'Guardando…' : isRefund ? 'Registrar reembolso' : `Registrar ${draft.type.toLowerCase()}`}</button></footer>
   </section></div>
 }
 
