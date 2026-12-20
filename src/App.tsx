@@ -201,7 +201,7 @@ function App() {
   }
 
   const loadCash = async (refresh = false) => {
-    if (!hotelService.canReadPrivate || cashLoading) return false
+    if (!hotelService.cashCanRead || cashLoading) return false
     setCashLoading(true)
     try {
       const payload = await hotelService.getCash(refresh)
@@ -414,7 +414,7 @@ function App() {
     }
   }, [active, data, operationLoaded, operationLoading])
   useEffect(() => {
-    if (active === 'Reservas' && data && !reservationsLoaded && !reservationsLoading) {
+    if ((active === 'Reservas' || active === 'Caja') && data && !reservationsLoaded && !reservationsLoading) {
       void loadReservations()
     }
   }, [active, data, reservationsLoaded, reservationsLoading])
@@ -606,9 +606,9 @@ function App() {
       setToast(ok ? 'Inventario actualizado' : 'Error al leer Inventory')
       return
     }
-    if (active === 'Caja' && hotelService.canReadPrivate) {
-      const updated = await loadCash(true)
-      setToast(updated ? 'Caja actualizada' : 'No se pudo actualizar Caja')
+    if (active === 'Caja' && hotelService.cashCanRead) {
+      const [updated, bookingsUpdated] = await Promise.all([loadCash(true),loadReservations(true)])
+      setToast(updated && bookingsUpdated ? 'Caja actualizada' : 'No se pudo actualizar Caja')
       return
     }
     if (active === 'Operación diaria' && hotelService.canReadPrivate) {
@@ -661,7 +661,7 @@ function App() {
         </div>
       </header>
 
-      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores y RMS consultan Google Sheets vía Vercel. Los demás módulos conservan sus conexiones anteriores.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
+      <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores, RMS, Reservas y Caja consultan HMS_IW vía Vercel. Los módulos pendientes siguen en migración.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
       {active === 'Resumen' && cashflowPeriod && ['Dueño','Gerencia','Administración'].includes(role) && <CashflowView period={cashflowPeriod} onBack={() => setCashflowPeriod(null)}/>}
       {active === 'Resumen' && !cashflowPeriod && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms} onOpenCashflow={setCashflowPeriod}/></>}
@@ -672,9 +672,9 @@ function App() {
       {active === 'RMS / Tarifas' && <RatesView data={data} initialRecommendationId={selectedRecommendationId} onNotify={setToast}/>}
       {active === 'Reservas' && <ReservationsView
         reservations={data.reservations} onChange={updateReservations}
-        onPersist={hotelService.canWrite ? persistReservation : undefined}
-        onPayment={hotelService.canWrite ? persistPayment : undefined}
-        onRequestCleaning={async roomNumber => recordOperationEvent({roomNumber,actionType:'Limpieza solicitada',worker:role,work:'Limpieza de estancia',eventId:'HMS-OP-'+crypto.randomUUID()})}
+        onPersist={hotelService.reservationsCanWrite ? persistReservation : undefined}
+        onPayment={hotelService.reservationsCanWrite ? persistPayment : undefined}
+        onRequestCleaning={undefined}
         onNotify={setToast}
       />}
       {active === 'Operación diaria' && <OperationsView
@@ -692,7 +692,7 @@ function App() {
         onReservationsChange={updateReservations} onMovementsChange={updateCashMovements}
         onDaysChange={updateCashDays} onInventoryChange={updateInventory}
         onPurchaseRequestsChange={updatePurchaseRequests} onPurchaseRequestOpened={() => setCashPurchaseRequestId(undefined)}
-        canWrite={hotelService.canWrite && cashReady && !cashLoading}
+        canWrite={hotelService.cashCanWrite && cashReady && !cashLoading}
         inventoryReady={inventoryReady && !inventoryLoading}
         onInventoryPurchase={recordInventoryPurchase}
         onCreateCash={createCashMovement} onAnnulCash={annulCashMovement} onSaveCashDay={saveCashDay}

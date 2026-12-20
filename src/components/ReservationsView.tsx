@@ -70,7 +70,7 @@ export function ReservationsView({ reservations, onChange, onPersist, onPayment,
 
   const registerPayment = async (reservationKey: string, amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', paymentId: string) => {
     if (!onPayment) {
-      onNotify('El registro de pagos requiere desplegar Apps Script')
+      onNotify('El registro de pagos requiere conexión a HMS_IW')
       return false
     }
     try {
@@ -80,7 +80,7 @@ export function ReservationsView({ reservations, onChange, onPersist, onPayment,
       return true
     } catch (error) {
       console.warn('No fue posible registrar el pago.', error)
-      onNotify('No se registró el pago; revisa el saldo histórico y la conexión')
+      onNotify(error instanceof Error ? error.message : 'No se confirmó el pago; revisa la conexión')
       return false
     }
   }
@@ -93,13 +93,13 @@ export function ReservationsView({ reservations, onChange, onPersist, onPayment,
       onNotify(`${message}. Google Sheets actualizado`)
     } catch (error) {
       console.warn('No fue posible actualizar la reserva.', error)
-      onNotify('No fue posible guardar el cambio en Google Sheets')
+      onNotify(error instanceof Error ? error.message : 'No fue posible guardar el cambio en Google Sheets')
     }
   }
 
   const requestCleaning = async (reservation: Reservation) => {
     if (!reservation.roomNumber || !onRequestCleaning) {
-      onNotify('Asigna una habitación y conecta Apps Script antes de solicitar limpieza')
+      onNotify('La solicitud de limpieza se habilitará al migrar Operación diaria')
       return
     }
     const ok = await onRequestCleaning(reservation.roomNumber)
@@ -226,7 +226,7 @@ function ReservationDrawer({ reservation, onClose, onUpdate, onRequestCleaning, 
 
       <section className="drawer-section"><span className="drawer-label">ESTANCIA</span><div className="reservation-stay"><div><small>Check-in</small><b>{longDate(reservation.checkIn)}</b><em>15:00</em></div><div><small>Check-out</small><b>{longDate(reservation.checkOut)}</b><em>11:00</em></div></div><div className="reservation-facts"><div><small>Noches</small><b>{nights(reservation)}</b></div><div><small>Huéspedes</small><b>{reservation.adults + reservation.children}</b></div><div><small>Tipo</small><b>{reservation.roomType}</b></div><div><small>Canal</small><b>{reservation.channel}</b></div></div></section>
 
-      <section className="drawer-section"><span className="drawer-label">HABITACIÓN</span><div className="room-assignment"><select value={room} onChange={event => setRoom(event.target.value)}><option value="">Sin asignar</option>{roomNumbers[reservation.roomType].map(item => <option key={item}>{item}</option>)}</select><button disabled={reservation.multiRoom === true || room === (reservation.roomNumber ?? '')} onClick={() => void onUpdate(reservation.subReservationId, { roomNumber: room || undefined }, room ? `habitación asignada: ${room}` : 'habitación desasignada')}>Guardar asignación</button></div><small className="field-help">{reservation.multiRoom ? 'Reserva multihabitación: requiere asignación individual y revisión manual.' : 'La asignación se guarda en Google Sheets cuando Apps Script esté conectado.'}</small></section>
+      <section className="drawer-section"><span className="drawer-label">HABITACIÓN</span><div className="room-assignment"><select value={room} onChange={event => setRoom(event.target.value)}><option value="">Sin asignar</option>{(roomNumbers[reservation.roomType] ?? []).map(item => <option key={item}>{item}</option>)}</select><button disabled={reservation.multiRoom === true || room === (reservation.roomNumber ?? '')} onClick={() => void onUpdate(reservation.subReservationId, { roomNumber: room || undefined }, room ? `habitación asignada: ${room}` : 'habitación desasignada')}>Guardar asignación</button></div><small className="field-help">{reservation.multiRoom ? 'Reserva multihabitación: requiere asignación individual y revisión manual.' : 'La asignación se guarda en HMS_IW. La sincronización con Cloudbeds puede actualizarla.'}</small></section>
 
       <section className="drawer-section"><span className="drawer-label">HUÉSPED</span><div className="guest-contact"><b>{reservation.email}</b><span>{reservation.phone}</span></div>{reservation.notes && <p className="reservation-notes">{reservation.notes}</p>}</section>
 

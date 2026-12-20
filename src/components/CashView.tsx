@@ -180,7 +180,7 @@ export function CashView({
   if (!canAccess) return <section className="page"><div className="page-heading"><div><p className="eyebrow">CONTROL FINANCIERO</p><h1>Caja</h1><p>Registro operativo de entradas y salidas.</p></div></div><div className="access-note">Tu rol no tiene acceso al movimiento de dinero. Dueño, Gerencia, Administración y Recepción pueden usar este módulo.</div></section>
 
   const openForm = (type: CashMovementType, reservationId = '') => {
-    if (!allowCashWrite) { onNotify('Caja está cerrada o falta conectar Apps Script'); return }
+    if (!allowCashWrite) { onNotify('Caja está cerrada o no se pudo conectar a HMS_IW'); return }
     const next = freshDraft(type)
     if (reservationId) {
       next.reservationId = reservationId
@@ -272,7 +272,7 @@ export function CashView({
       } else setFormError('No se confirmó el registro del movimiento.')
     } catch (error) {
       console.warn('Movimiento de caja no confirmado',error)
-      setFormError('No se confirmó el movimiento. Verifica si se registró antes de intentar otra operación.')
+      setFormError(error instanceof Error ? error.message : 'No se confirmó el movimiento. Verifica el registro antes de repetir.')
     } finally { setSaving(false) }
   }
 

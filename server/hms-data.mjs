@@ -31,8 +31,14 @@ export async function runHmsTransaction(client,work,{scope='operation'}={}){
    if(error?.message==='sheets_400'||error?.message==='sheets_409')throw Error('busy')
    throw error
   }
+  const snapshots=new Map()
+  const readRanges=async ranges=>{
+   const result=await client.read(ranges)
+   if(scope==='operation')ranges.forEach((range,i)=>snapshots.set(range,JSON.stringify(result[i])))
+   return result
+  }
   const readTable=async(table,endColumn)=>{
-   const [rows]=await client.read([tableRange(table,endColumn)])
+   const [rows]=await readRanges([tableRange(table,endColumn)])
    validateHeader(table,rows[0],endColumn)
    return rows
   }
@@ -47,10 +53,14 @@ export async function runHmsTransaction(client,work,{scope='operation'}={}){
     }))
     tables.forEach((t,i)=>validateHeader(t,headers[i][0],scope==='sync'?'Z':undefined))
    }
+   if(snapshots.size){
+    const ranges=[...snapshots.keys()],current=await client.read(ranges)
+    if(ranges.some((r,i)=>JSON.stringify(current[i])!==snapshots.get(r)))throw Object.assign(Error('Los datos cambiaron durante la operación. Actualiza e intenta de nuevo.'),{domain:true})
+   }
    await client.call(':batchUpdate',{requests:[...requests,{deleteNamedRange:{namedRangeId:lockId}}]})
    committed=true;locked=false
   }
-  return await work({readTable,commit})
+  return await work({readTable,readRanges,commit})
  }finally{
   if(locked)try{await client.call(':batchUpdate',{requests:[{deleteNamedRange:{namedRangeId:lockId}}]})}catch{console.error('HMS write lock release requires review',lockId)}
  }

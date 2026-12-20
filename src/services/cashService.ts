@@ -17,7 +17,7 @@ export type CashNewMovement = {
 }
 
 export const cashService = {
-  get: (refresh = false) => apiClient.post<CashPayload>('cash.get', { refresh }),
+  get: (refresh = false) => apiClient.get<CashPayload>('/api/cash', { refresh }),
   create: (movement: CashNewMovement, movementId: string) =>
     apiClient.post<{ movementId: string; duplicate: boolean }>('cash.movement.create', { movement, movementId }),
   annul: (movementId: string, reason: string) =>

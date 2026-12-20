@@ -16,6 +16,9 @@ export const hotelService = {
   legacyConfigured: inventoryLegacyClient.isConfigured,
   canReadPrivate: apiClient.canReadPrivate,
   canWrite: apiClient.canWrite,
+  reservationsCanWrite: true,
+  cashCanRead: true,
+  cashCanWrite: true,
 
   async getDashboardWithStatus(): Promise<{ dashboard: DashboardData; connected: boolean; error?: string }> {
     const dashboard = emptyDashboard()
