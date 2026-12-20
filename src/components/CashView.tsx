@@ -116,6 +116,9 @@ export function CashView({
 }: CashViewProps) {
   const today = operationalToday()
   const [selectedDate, setSelectedDate] = useState(operationalToday)
+  const [period, setPeriod] = useState('month')
+  const [from, setFrom] = useState(today.slice(0,7)+'-01')
+  const [to, setTo] = useState(today)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [selectedMovement, setSelectedMovement] = useState<CashMovement | null>(null)
   const [search, setSearch] = useState('')
@@ -137,20 +140,26 @@ export function CashView({
   const hasOpening = Boolean(recordedDay) && recordedDay?.openingKnown !== false
   const dayMovements = movements.filter(item => item.date === selectedDate)
   const activeMovements = dayMovements.filter(item => item.status === 'Registrado')
-  const entries = activeMovements.filter(item => item.type === 'Entrada').reduce((sum, item) => sum + item.amount, 0)
-  const exits = activeMovements.filter(item => item.type === 'Salida').reduce((sum, item) => sum + item.amount, 0)
+  const weekStart = new Date(today+'T00:00:00Z')
+  weekStart.setUTCDate(weekStart.getUTCDate() - (weekStart.getUTCDay()+6)%7)
+  const start = period === 'custom' ? from : period === 'today' ? today : period === 'week' ? weekStart.toISOString().slice(0,10) : period === 'year' ? today.slice(0,4)+'-01-01' : today.slice(0,7)+'-01'
+  const end = period === 'custom' ? to : today
+  const validPeriod = Boolean(start && end && start <= end && end <= today)
+  const periodMovements = movements.filter(item => validPeriod && item.date >= start && item.date <= end)
+  const periodActive = periodMovements.filter(item => item.status === 'Registrado')
+  const summaryReady = readReady && validPeriod
+  const entries = periodActive.filter(item => item.type === 'Entrada').reduce((sum, item) => sum + item.amount, 0)
+  const exits = periodActive.filter(item => item.type === 'Salida').reduce((sum, item) => sum + item.amount, 0)
   const cashEntries = activeMovements.filter(item => item.type === 'Entrada' && item.paymentMethod === 'Efectivo').reduce((sum, item) => sum + item.amount, 0)
   const cashExits = activeMovements.filter(item => item.type === 'Salida' && item.paymentMethod === 'Efectivo').reduce((sum, item) => sum + item.amount, 0)
   const expectedCash = hasOpening ? day.openingCash + cashEntries - cashExits : null
   const knownReservations = reservations.filter(item => activeReservation(item) && item.paymentKnown !== false)
-  const outstanding = knownReservations.reduce((sum, item) => sum + balance(item), 0)
-  const unknownBalances = reservations.filter(item => activeReservation(item) && item.paymentKnown === false).length
   const pendingReservations = knownReservations.filter(item => balance(item) > 0).sort((a, b) => balance(b) - balance(a))
   const refundableReservations = reservations.filter(item => item.paymentKnown !== false && item.status !== 'Desconocido' && item.paid > 0 && Number.isFinite(item.sourceBalance) && item.sourceBalance! >= 0 && Math.abs(item.total - item.paid - item.sourceBalance!) < .005).sort((a,b) => b.checkIn.localeCompare(a.checkIn))
   const readyPurchaseRequests = purchaseRequests.filter(item => item.status === 'Tomada en cuenta')
   const hasCashData = readReady
-  const unverifiedMovements = dayMovements.filter(item => item.status === 'Por revisar')
-  const unknownMethods = activeMovements.filter(item => item.paymentMethod === 'Sin registro')
+  const unverifiedMovements = periodMovements.filter(item => item.status === 'Por revisar')
+  const unknownMethods = periodActive.filter(item => item.paymentMethod === 'Sin registro')
   // New movements are safely validated against current HMS_IW in the POST.
   // A failed initial GET must not disable the form; edits of existing
   // ledger/closure records still require a verified snapshot.
@@ -181,17 +190,17 @@ export function CashView({
     onPurchaseRequestOpened()
   }, [initialPurchaseRequestId])
 
-  const methodTotals = methods.map(method => ({
+  const methodTotals = [...methods, ...(unknownMethods.length ? ['Sin registro'] : [])].map(method => ({
     method,
-    entries: activeMovements.filter(item => item.type === 'Entrada' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
-    exits: activeMovements.filter(item => item.type === 'Salida' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
+    entries: periodActive.filter(item => item.type === 'Entrada' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
+    exits: periodActive.filter(item => item.type === 'Salida' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
   }))
 
   const expensesByCategory = useMemo(() => {
     const totals = new Map<CashMovementCategory, number>()
-    activeMovements.filter(item => item.type === 'Salida').forEach(item => totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount))
+    periodActive.filter(item => item.type === 'Salida').forEach(item => totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount))
     return [...totals.entries()].sort((a, b) => a[0].localeCompare(b[0],'es'))
-  }, [activeMovements])
+  }, [periodActive])
 
   const filtered = dayMovements.filter(item => {
     const query = search.trim().toLowerCase()
@@ -399,20 +408,18 @@ export function CashView({
     {!readReady && <div className="cash-connection-notice" role="status"><div><b>{readLoading ? 'Consultando Caja…' : 'No se pudo actualizar Caja'}</b><span>{readLoading ? 'Puedes preparar un movimiento. Se validará contra HMS_IW antes de guardarlo.' : (readError || 'No hay una lectura confirmada de HMS_IW.') + ' Puedes registrar un movimiento; el servidor comprobará el día antes de guardarlo.'}</span></div>{!readLoading && <button type="button" onClick={onRetryRead}>Reintentar consulta</button>}</div>}
     {isClosed && <div className="cash-connection-notice" role="status"><div><b>Día cerrado</b><span>Selecciona otra fecha abierta para registrar movimientos.</span></div></div>}
     {!validOperationalDate && <div className="cash-connection-notice" role="status">Selecciona una fecha válida que no sea futura.</div>}
-    <section className="cash-summary">
-      <article><span><CircleDollarSign size={14}/> Entradas</span><strong className="positive">{hasCashData ? money(entries) : '—'}</strong><small>{hasCashData ? `${activeMovements.filter(item => item.type === 'Entrada').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><Receipt size={14}/> Salidas</span><strong className="negative">{hasCashData ? money(exits) : '—'}</strong><small>{hasCashData ? `${activeMovements.filter(item => item.type === 'Salida').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><Landmark size={14}/> Flujo neto</span><strong className={hasCashData ? entries - exits >= 0 ? 'positive' : 'negative' : ''}>{hasCashData ? money(entries - exits) : '—'}</strong><small>{hasCashData ? 'Entradas menos salidas' : 'Sin lectura confirmada'}</small></article>
-      <article><span><Banknote size={14}/> Efectivo esperado</span><strong>{expectedCash !== null ? money(expectedCash) : '—'}</strong><small>{hasOpening ? `Incluye fondo inicial de ${money(day.openingCash)}` : 'Fondo inicial sin registrar'}</small></article>
-      <article><span><FileText size={14}/> Pendiente en reservas</span><strong>{knownReservations.length ? money(outstanding) : '—'}</strong><small>{`${pendingReservations.length} con saldo conocido · ${unknownBalances} sin conciliar`}</small></article>
-    </section>
-
-    <section className="cash-method-strip">
-      {methodTotals.map(({ method, entries: methodEntries, exits: methodExits }) => <article key={method}>
-        <span>{method === 'Efectivo' ? <Banknote size={14}/> : method === 'Tarjeta' ? <CreditCard size={14}/> : <Landmark size={14}/>} {method}</span>
-        <div><b>{hasCashData ? money(methodEntries) : '—'}</b><small>entradas</small></div><div><b>{hasCashData ? money(methodExits) : '—'}</b><small>salidas</small></div>
-      </article>)}
-      <p><AlertTriangle size={14}/><span>Solo se contabilizan movimientos con estado Activo. {unverifiedMovements.length || unknownMethods.length ? `${unverifiedMovements.length} estados y ${unknownMethods.length} métodos de pago requieren revisión.` : 'Los pagos de Tours se muestran al registrarse en Caja.'}</span></p>
+    <section className="panel cash-ledger" style={{marginBottom:16,padding:16}}>
+      <header style={{padding:0,flexWrap:'wrap',gap:12}}><div><span>ACUMULADO · MXN</span><h2>Resumen financiero</h2></div><select aria-label="Periodo del resumen" value={period} onChange={e=>setPeriod(e.target.value)}><option value="today">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select></header>
+      {period==='custom' && <div className="cash-toolbar" style={{display:'flex',flexWrap:'wrap'}}><label>Desde <input type="date" max={today} value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Hasta <input type="date" max={today} value={to} onChange={e=>setTo(e.target.value)}/></label></div>}
+      <p style={{fontSize:12}}>{validPeriod ? longDate(start)+' — '+longDate(end) : 'Selecciona un rango válido.'}</p>
+      <section className="cash-summary" style={{gridTemplateColumns:'repeat(3,minmax(0,1fr))'}}>
+        <article><span>Entradas</span><strong className="positive">{summaryReady ? money(entries) : '—'}</strong></article>
+        <article><span>Gastos</span><strong className="negative">{summaryReady ? money(exits) : '—'}</strong></article>
+        <article><span>Flujo neto</span><strong className={entries-exits>=0?'positive':'negative'}>{summaryReady ? money(entries-exits) : '—'}</strong></article>
+      </section>
+      <div className="table-scroll"><table className="cash-table" style={{minWidth:0,width:'100%'}}><thead><tr><th>Método</th><th>Entradas</th><th>Gastos</th><th>Neto</th></tr></thead><tbody>{methodTotals.map(m=><tr key={m.method}><td>{m.method}</td><td className="positive">{summaryReady?money(m.entries):'—'}</td><td className="negative">{summaryReady?money(m.exits):'—'}</td><td>{summaryReady?money(m.entries-m.exits):'—'}</td></tr>)}</tbody></table></div>
+      {(unverifiedMovements.length>0||unknownMethods.length>0)&&<p role="status">{unverifiedMovements.length} movimientos con estado por revisar (excluidos) · {unknownMethods.length} sin método identificado.</p>}
+      <details style={{marginTop:16}}><summary style={{cursor:'pointer',fontWeight:600}}>Gastos por categoría</summary>{summaryReady ? expensesByCategory.length ? expensesByCategory.map(([category,amount])=><div key={category} style={{display:'grid',gridTemplateColumns:'minmax(90px,1fr) 2fr auto',alignItems:'center',gap:10,marginTop:10}}><span>{category}</span><div style={{background:'#e8e0d4',height:8,borderRadius:4}}><div style={{background:'#758365',height:8,borderRadius:4,width:(exits>0?amount/exits*100:0)+'%'}}/></div><b>{money(amount)}</b></div>) : <p>Sin gastos registrados.</p> : <p>Sin lectura confirmada.</p>}</details>
     </section>
 
     <section className="cash-layout">
@@ -432,7 +439,7 @@ export function CashView({
       </section>
 
       <aside className="cash-side">
-        <section className="panel cash-control"><header><div><span>CONTROL DE EFECTIVO</span><h2>Conteo del día</h2></div></header><div className="cash-control-body">
+        <details className="panel cash-control"><summary style={{padding:16,cursor:"pointer",fontWeight:600}}>Control de efectivo · {isClosed ? "Día cerrado" : "Caja abierta"}</summary><div className="cash-control-body">
           <div><span>Fondo inicial</span><b>{hasOpening ? money(day.openingCash) : 'Sin registro'}</b></div><div><span>Movimiento neto</span><b>{hasCashData ? money(cashEntries - cashExits) : '—'}</b></div><div className="expected"><span>Efectivo esperado</span><b>{expectedCash !== null ? money(expectedCash) : '—'}</b></div>
           {day.countedCash !== undefined && <div className="count-result"><span>Efectivo contado</span><b>{money(day.countedCash)}</b><em className={difference === 0 ? 'positive' : 'negative'}>{difference === 0 ? 'Caja cuadrada' : `Diferencia ${money(difference ?? 0)}`}</em></div>}
           <label><span>FONDO INICIAL</span><div><input type="number" min="0" step="0.01" disabled={saving || !allowCashWrite} value={openingDraft} onChange={event => setOpeningDraft(event.target.value)} placeholder={recordedDay ? money(day.openingCash) : 'Registrar apertura'}/><button disabled={saving || !allowCashWrite} onClick={() => void saveOpening()}>Guardar fondo</button></div></label>
@@ -440,13 +447,10 @@ export function CashView({
           <label><span>CIERRE DEL DÍA</span><div><input value={closeNote} disabled={!recordedDay || saving || !allowCashWrite} onChange={event => setCloseNote(event.target.value)} placeholder="Nota de cierre / justificación"/></div></label>
           {difference !== undefined && Math.abs(difference) > .009 && <label><input type="checkbox" disabled={isClosed || saving} checked={acceptDifference} onChange={event => setAcceptDifference(event.target.checked)}/> Acepto la diferencia de efectivo indicada</label>}
           <button className="primary-action" disabled={!recordedDay || recordedDay.countedCash === undefined || saving || !allowCashWrite} onClick={() => void closeDay()}>{isClosed ? 'Día cerrado' : 'Cerrar caja del día'}</button>
-        </div></section>
-
-        <section className="panel cash-breakdown"><header><div><span>SALIDAS</span><h2>Gasto por categoría</h2></div></header><div>{expensesByCategory.length ? expensesByCategory.map(([category, amount]) => <p key={category}><span>{category}</span><b>{money(amount)}</b></p>) : <small>Sin gastos registrados este día.</small>}</div></section>
+        </div></details>
 
         <section className="panel cash-purchase-requests"><header><div><span>COMPRAS AUTORIZADAS</span><h2>Solicitudes listas</h2></div><b>{readyPurchaseRequests.length}</b></header><div>{readyPurchaseRequests.length ? readyPurchaseRequests.map(request => <button key={request.id} disabled title="Compras se conectan en Inventario" onClick={() => openPurchaseRequest(request)}><span><b>{request.id}</b><small>{request.items.length} productos · solicitó {request.createdBy}</small></span><strong>{money(request.estimatedTotal)}</strong><ChevronRight size={14}/></button>) : <small>No hay solicitudes tomadas en cuenta.</small>}</div></section>
 
-        <section className="panel pending-payments"><header><div><span>COBRANZA</span><h2>Mayores saldos pendientes</h2></div></header><div>{pendingReservations.slice(0, 4).map(reservation => <button key={reservation.id} onClick={() => openForm('Entrada', reservation.subReservationId)}><span><b>{reservation.guestName}</b><small>{reservation.roomNumber ?? reservation.roomType} · {reservation.id}</small></span><strong>{money(balance(reservation))}</strong><Plus size={14}/></button>)}</div></section>
       </aside>
     </section>
 
