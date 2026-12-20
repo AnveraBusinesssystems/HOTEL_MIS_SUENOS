@@ -18,3 +18,16 @@ export function hasSession(req,now=Date.now()){
  if(extra.length||!/^\d{10}$/.test(expires??'')||!nonce||!sig||Number(expires)<=now/1000)return false
  return timingSafeEqual(digest(sig),digest(sign(expires+'.'+nonce)))
 }
+
+// Existing single-owner session; identity is assigned by the server, never the browser.
+const owner=Object.freeze({id:'USR-OWNER',name:'Cuenta principal',role:'Dueño'})
+export const sessionPrincipal=(req,now=Date.now())=>hasSession(req,now)?owner:null
+export function sameOriginMutation(req){
+ const origin=req.headers?.origin,host=req.headers?.host,site=req.headers?.['sec-fetch-site']
+ if(typeof origin!=='string'||typeof host!=='string'||(site&&site!=='same-origin'))return false
+ try{
+  const url=new URL(origin)
+  return url.origin===origin&&url.host===host&&
+    (url.protocol==='https:'||(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
+ }catch{return false}
+}

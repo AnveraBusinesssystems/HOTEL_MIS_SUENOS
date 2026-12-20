@@ -1,3 +1,4 @@
+import {tableRange} from '../server/hms-schema.mjs'
 import {hasSession} from '../server/site-auth.mjs'
 import {readSheets} from '../server/google-sheets.mjs'
 import {readRoomIndicators} from '../server/indicators-data.mjs'
@@ -8,8 +9,8 @@ export default async function handler(req,res){
   if(!hasSession(req))return res.status(401).json({ok:false,error:{message:'Sesión no válida. Vuelve a iniciar sesión.'}})
   try{
     const includeMonthly=req.query?.includeMonthly==='true'
-    const ranges=['INDICADORES_HABITACIONES!A6:L']
-    if(includeMonthly)ranges.push('INDICADORES!A6:O','OPERACION_DIARIA!A6:R')
+    const ranges=[tableRange('INDICADORES_HABITACIONES','L')]
+    if(includeMonthly)ranges.push(tableRange('INDICADORES'),tableRange('OPERACION_DIARIA'))
     const [rooms,monthly,daily]=await readSheets(req,ranges)
     const result=readRoomIndicators(rooms)
     if(includeMonthly)result.monthly=makeSummary(monthly,daily).monthly

@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient'
+import { inventoryLegacyClient } from './inventoryLegacyClient'
 import type { InventoryItem } from '../types'
 
 export interface MaintenanceChecklistItem {
@@ -33,8 +33,8 @@ export interface InventoryPurchaseInput {
 
 export const inventoryService = {
   purchase: (input:InventoryPurchaseInput,purchaseId:string) =>
-    apiClient.post<{purchaseId:string;duplicate:boolean;amount:number}>('inventory.purchase',{...input,purchaseId}),
-  get: (refresh = false) => apiClient.post<InventoryPayload>('inventory.get', { refresh }),
+    inventoryLegacyClient.post<{purchaseId:string;duplicate:boolean;amount:number}>('inventory.purchase',{...input,purchaseId}),
+  get: (refresh = false) => inventoryLegacyClient.post<InventoryPayload>('inventory.get', { refresh }),
   count: (changes: InventoryCountChange[], countId: string) =>
-    apiClient.post<{ countId: string; changed: number }>('inventory.count', {changes,countId}),
+    inventoryLegacyClient.post<{ countId: string; changed: number }>('inventory.count', {changes,countId}),
 }

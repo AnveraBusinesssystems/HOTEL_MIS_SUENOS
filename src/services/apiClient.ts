@@ -1,112 +1,65 @@
-const appsScriptUrl = (import.meta.env.VITE_APPS_SCRIPT_URL ?? '').trim()
+// Same-origin Vercel transport. Credentials stay in the HttpOnly session cookie.
+// Phase 1 enables no new business actions; the remaining service contracts
+// fail closed until their domain handlers are implemented and verified.
+type ApiPath = '/api/summary' | '/api/indicators' | '/api/rms' | '/api/reservations' |
+  '/api/cashflow' | '/api/reservation-sync' | '/api/session'
+type ApiEnvelope<T> = { ok: boolean; data?: T; error?: string | { code?: string; message?: string } }
+type Query = Record<string, string | boolean | number>
+type Options = { method?: 'GET' | 'POST' | 'DELETE'; query?: Query; body?: Record<string, unknown>; signal?: AbortSignal; timeoutMs?: number }
 
-// Until HMS has server-side authentication, only aggregated reports may be read.
-// Google Apps Script ContentService redirects POST responses; browsers often
-// cannot read those redirects cross-origin. The read-only GET endpoint returns
-// JSONP to an explicitly allowlisted script callback.
-const serverAuthenticated = false
-const aggregateReadActions = new Set(['indicators.get', 'rms.get'])
-const JSONP_TIMEOUT_MS = 30_000
-let requestSequence = 0
+export type SitePrincipal = { id: string; name: string; role: 'Dueño' }
 
-type ApiEnvelope<T> = {
-  ok: boolean
-  data?: T
-  error?: { code?: string; message?: string }
-}
-
-const readAggregate = <T,>(action: string, payload: Record<string, unknown>): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    if (!appsScriptUrl) {
-      reject(new Error('Falta VITE_APPS_SCRIPT_URL.'))
-      return
-    }
-
-    const callback = '_hmsAggregate_' + Date.now() + '_' + (++requestSequence)
-    const callbacks = window as unknown as Record<string, unknown>
-    const script = document.createElement('script')
-    const url = new URL(appsScriptUrl)
-    url.searchParams.set('action', action)
-    url.searchParams.set('callback', callback)
-    for (const [key, value] of Object.entries(payload)) {
-      if (value === undefined || value === null) continue
-      if (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number') {
-        reject(new Error('Parámetro de lectura inválido.'))
-        return
-      }
-      url.searchParams.set(key, String(value))
-    }
-
-    let completed = false
-    let timer: number | undefined
-    const cleanup = () => {
-      if (timer !== undefined) window.clearTimeout(timer)
-      script.onerror = null
-      script.onload = null
-      script.remove()
-      delete callbacks[callback]
-    }
-    const finish = (error?: Error, value?: T) => {
-      if (completed) return
-      completed = true
-      cleanup()
-      if (error) reject(error)
-      else resolve(value as T)
-    }
-    callbacks[callback] = (envelope: ApiEnvelope<T>) => {
-      if (!envelope || !envelope.ok || envelope.data === undefined) {
-        finish(new Error(envelope?.error?.message || 'Apps Script devolvió una respuesta inválida.'))
-      } else {
-        finish(undefined, envelope.data)
-      }
-    }
-    script.async = true
-    script.onerror = () => finish(new Error(
-      'No se pudo cargar Apps Script. Revisa el acceso del despliegue y publica la versión de Code.gs que incluye lectura GET.'
-    ))
-    script.onload = () => {
-      if (!completed) finish(new Error('El despliegue todavía no soporta lectura GET. Copia Code.gs actualizado y publica una versión nueva de Apps Script.'))
-    }
-    timer = window.setTimeout(() => finish(new Error(
-      'Apps Script no respondió en 30 segundos. Revisa las ejecuciones y vuelve a desplegar Code.gs con el endpoint GET.'
-    )), JSONP_TIMEOUT_MS)
-    script.src = url.toString()
-    document.head.appendChild(script)
+async function request<T>(path: ApiPath, options: Options = {}): Promise<ApiEnvelope<T>> {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(options.query ?? {})) query.set(key, String(value))
+  const search = query.toString()
+  const url = path + (search ? '?' + search : '')
+  const method = options.method ?? 'GET'
+  const response = await fetch(url, {
+    method, credentials: 'same-origin', cache: 'no-store',
+    signal: options.signal ?? AbortSignal.timeout(options.timeoutMs ?? 35000),
+    ...(options.body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options.body) } : {}),
   })
+  if (!response.headers.get('content-type')?.includes('application/json'))
+    throw Error('El servidor no devolvió datos válidos.')
+  const envelope = await response.json() as ApiEnvelope<T>
+  if (!response.ok || !envelope.ok) {
+    const message = typeof envelope.error === 'string' ? envelope.error : envelope.error?.message
+    throw Error(message || (response.status === 401 ? 'Sesión no válida.' : 'No se pudo completar la solicitud.'))
+  }
+  return envelope
+}
+async function data<T>(path: ApiPath, options?: Options): Promise<T> {
+  const result = await request<T>(path, options)
+  if (result.data === undefined) throw Error('Respuesta del servidor incompleta.')
+  return result.data
+}
+const get = <T,>(path: ApiPath, query?: Query, signal?: AbortSignal) => data<T>(path, { query, signal })
 
 export const apiClient = {
-  isConfigured: Boolean(appsScriptUrl),
-  canReadPrivate: serverAuthenticated,
-  canWrite: serverAuthenticated,
-
-  async post<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-    if (!appsScriptUrl) throw new Error('VITE_APPS_SCRIPT_URL no está configurada.')
-
-    if (!serverAuthenticated) {
-      if (!aggregateReadActions.has(action)) {
-        throw new Error('Acción protegida: solo Indicadores y RMS permiten lectura temporal sin sesión verificada.')
-      }
-      return readAggregate<T>(action, payload)
-    }
-
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 20_000)
-
-    try {
-      const response = await fetch(appsScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, ...payload }),
-        signal: controller.signal,
-      })
-      if (!response.ok) throw new Error(`Apps Script respondió HTTP ${response.status}.`)
-      const envelope = await response.json() as ApiEnvelope<T>
-      if (!envelope.ok || envelope.data === undefined) {
-        throw new Error(envelope.error?.message ?? 'Apps Script devolvió una respuesta inválida.')
-      }
-      return envelope.data
-    } finally {
-      window.clearTimeout(timeout)
-    }
+  isConfigured: true,
+  // These flags are for operational modules, not for the login itself.
+  // Keep each module disabled until its server business actions are migrated.
+  canReadPrivate: false,
+  canWrite: false,
+  get,
+  async post<T>(action: string, _payload: Record<string, unknown> = {}): Promise<T> {
+    throw Error('Acción pendiente de migración a Vercel: ' + action)
   },
+  async session(): Promise<SitePrincipal> {
+    const principal = await get<SitePrincipal>('/api/session')
+    if (principal?.role !== 'Dueño' || typeof principal.id !== 'string' || typeof principal.name !== 'string')
+      throw Error('Identidad del servidor inválida.')
+    return principal
+  },
+  async login(password: string): Promise<SitePrincipal> {
+    await request('/api/session', { method: 'POST', body: { password } })
+    return this.session()
+  },
+  async logout(): Promise<void> {
+    await request('/api/session', { method: 'DELETE' })
+  },
+  syncReservations: () => data<{ lastSync: string; stats: { conflicts: number } }>('/api/reservation-sync', {
+    method: 'POST', body: { action: 'sync' }, timeoutMs: 310000,
+  }),
 }

@@ -1,3 +1,4 @@
+import {tableRange} from '../server/hms-schema.mjs'
 import {hasSession} from '../server/site-auth.mjs'
 import {readSheets} from '../server/google-sheets.mjs'
 import {makeCashflow} from '../server/cashflow-data.mjs'
@@ -8,7 +9,7 @@ export default async function handler(req,res){
  const period=typeof req.query?.period==='string'?req.query.period:''
  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period))return res.status(400).json({ok:false,error:{message:'Periodo inválido'}})
  try{
-  const [rows,months]=await readSheets(req,['RESERVAS!G1:AB','INDICADORES!A6:E'])
+  const [rows,months]=await readSheets(req,['RESERVAS!G1:AB',tableRange('INDICADORES','E')])
   const match=months.slice(1).find(r=>typeof r[0]==='number'&&new Date(Date.UTC(1899,11,30)+Math.floor(r[0])*86400000).toISOString().slice(0,7)===period)
   return res.status(200).json({ok:true,data:makeCashflow(rows,period,typeof match?.[4]==='number'?match[4]:null)})
  }catch{return res.status(502).json({ok:false,error:{message:'No se pudo calcular Cashflow desde Google Sheets.'}})}

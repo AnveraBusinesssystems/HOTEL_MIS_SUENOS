@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { money, percent } from '../utils'
+import { apiClient } from '../services/apiClient'
 import './CashflowView.css'
 
 type Amounts = {
@@ -32,8 +33,7 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
  useEffect(()=>{
   const controller=new AbortController()
   setLoading(true);setError('')
-  fetch('/api/cashflow?period='+encodeURIComponent(period),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
-   .then(async response=>{if(!response.headers.get('content-type')?.includes('application/json'))throw Error('El servidor no devolvió datos válidos.');const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error?.message||'Error de Cashflow');return result.data as Snapshot})
+  apiClient.get<Snapshot>('/api/cashflow',{period},controller.signal)
    .then(value=>{if(!controller.signal.aborted)setSnapshot(value)})
    .catch(e=>{if(!controller.signal.aborted){setSnapshot(null);setError(e instanceof Error?e.message:'Error de conexión')}})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false)})

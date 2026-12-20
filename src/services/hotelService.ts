@@ -1,5 +1,6 @@
 import { emptyDashboard } from '../data/emptyData'
 import { apiClient } from './apiClient'
+import { inventoryLegacyClient } from './inventoryLegacyClient'
 import type { DashboardData } from '../types'
 import { indicatorsService } from './indicatorsService'
 import { rmsService } from './rmsService'
@@ -12,7 +13,7 @@ import { summaryService } from './summaryService'
 
 export const hotelService = {
   isConfigured: summaryService.isConfigured,
-  legacyConfigured: apiClient.isConfigured,
+  legacyConfigured: inventoryLegacyClient.isConfigured,
   canReadPrivate: apiClient.canReadPrivate,
   canWrite: apiClient.canWrite,
 

@@ -13,6 +13,7 @@ import { SettingsView } from './components/SettingsView'
 import { StaffView } from './components/StaffView'
 import { InventoryView } from './components/InventoryView'
 import { hotelService } from './services/hotelService'
+import { apiClient } from './services/apiClient'
 import { staffBackend } from './services/staffIntegration'
 import type { StaffPersistence } from './services/staffIntegration'
 import type { DashboardData, Role } from './types'
@@ -20,23 +21,19 @@ import type { DashboardData, Role } from './types'
 type ActivePage = 'Resumen' | 'Indicadores' | 'RMS / Tarifas' | 'Reservas' | 'Operación diaria' | 'Caja' | 'Inventario' | 'Personal' | 'Configuración'
 type SessionUser = { id: string; name: string; role: Role }
 
-// Temporary session identity until Apps Script returns the authenticated user.
-// The rest of the application already consumes this role as server-owned data.
-const DEMO_SESSION_USER: SessionUser = { id: 'USR-OWNER', name: 'Cuenta principal', role: 'Dueño' }
 const AUTH_STORAGE_KEY = 'hms_demo_auth'
 const LAST_ACTIVITY_STORAGE_KEY = 'hms_last_activity'
 const INACTIVITY_LIMIT_MS = 5 * 60 * 1000
 
-const initialSession = (): SessionUser | null => {
-  if (localStorage.getItem(AUTH_STORAGE_KEY) !== 'true') return null
+const hasRecentActivity = (): boolean => {
+  if (localStorage.getItem(AUTH_STORAGE_KEY) !== 'true') return false
   const lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY))
   if (lastActivity && Date.now() - lastActivity >= INACTIVITY_LIMIT_MS) {
     localStorage.removeItem(AUTH_STORAGE_KEY)
     localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY)
-    return null
+    return false
   }
-  localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()))
-  return DEMO_SESSION_USER
+  return true
 }
 
 const menu = [
@@ -100,12 +97,27 @@ function App() {
   const [syncing, setSyncing] = useState(false)
   const [lastSync, setLastSync] = useState<string | null>(null)
   const [syncMessage, setSyncMessage] = useState('')
-  const [sessionUser, setSessionUser] = useState<SessionUser | null>(initialSession)
-  const role = sessionUser?.role ?? DEMO_SESSION_USER.role
+  const [sessionUser, setSessionUser] = useState<SessionUser | null>(null)
+  const [sessionChecking, setSessionChecking] = useState(hasRecentActivity)
+  const role = sessionUser?.role ?? 'Dueño'
+  useEffect(() => {
+    if (!hasRecentActivity()) { setSessionChecking(false); return }
+    let mounted = true
+    void apiClient.session().then(principal => {
+      if (!mounted) return
+      localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()))
+      setSessionUser(principal)
+    }).catch(() => {
+      if (!mounted) return
+      localStorage.removeItem(AUTH_STORAGE_KEY)
+      localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY)
+    }).finally(() => { if (mounted) setSessionChecking(false) })
+    return () => { mounted = false }
+  }, [])
   useEffect(() => {
     if (!sessionUser) return
     let mounted = true
-    void fetch('/api/reservation-sync', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).then(r => { if (mounted && r.ok) setLastSync(r.data.lastSync ?? null) }).catch(() => {})
+    void apiClient.get<{lastSync: string | null}>('/api/reservation-sync').then(r => { if (mounted) setLastSync(r.lastSync ?? null) }).catch(() => {})
     return () => { mounted = false }
   }, [sessionUser])
 
@@ -438,7 +450,7 @@ function App() {
       setCashLoaded(false)
       setCashReady(false)
       setOperationReady(false)
-      void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' })
+      void apiClient.logout().catch(() => {})
       setSessionUser(null)
     }
     const scheduleExpiration = (lastActivity: number) => {
@@ -560,10 +572,11 @@ function App() {
     setData(current => current ? { ...current, userAccounts: updater(current.userAccounts) } : current)
   }
 
-  if (!sessionUser) return <LoginScreen onLogin={() => { localStorage.setItem(AUTH_STORAGE_KEY, 'true'); localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now())); setSessionUser(DEMO_SESSION_USER) }}/>
+  if (sessionChecking) return <div className="system-loading"><span>HOTEL MIS SUEÑOS</span><small>Verificando sesión…</small></div>
+  if (!sessionUser) return <LoginScreen onLogin={principal => { localStorage.setItem(AUTH_STORAGE_KEY, 'true'); localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now())); setSessionUser(principal) }}/>
   if (loading || !data) return <div className="system-loading"><span>HOTEL MIS SUEÑOS</span><small>Preparando análisis RMS…</small></div>
 
-  const signOut = () => { setCashflowPeriod(null); void fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
+  const signOut = () => { setCashflowPeriod(null); void apiClient.logout().catch(() => {}); localStorage.removeItem(AUTH_STORAGE_KEY); localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY); setData(null); setIndicatorsLoaded(false); setReservationsLoaded(false); setRmsLoaded(false); setOperationLoaded(false); setCashLoaded(false); setCashReady(false); setOperationReady(false); setInventoryLoaded(false); setInventoryReady(false); setSessionUser(null); setMobileNavOpen(false) }
 
   const syncDatabase = async () => {
     if (syncLock.current) return
@@ -571,12 +584,9 @@ function App() {
     setSyncing(true)
     setSyncMessage('Consultando Cloudbeds y comprobando reservas…')
     try {
-      const response = await fetch('/api/reservation-sync', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync' }) })
-      if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('El servidor de sincronización no respondió correctamente.')
-      const result = await response.json()
-      if (!response.ok || !result.ok) throw new Error(result.error?.message || 'No se pudo sincronizar.')
-      setLastSync(result.data.lastSync)
-      setSyncMessage(result.data.stats?.conflicts ? 'Actualización terminada con reservas pendientes de revisión.' : 'Actualización completada.')
+      const result = await apiClient.syncReservations()
+      setLastSync(result.lastSync)
+      setSyncMessage(result.stats?.conflicts ? 'Actualización terminada con reservas pendientes de revisión.' : 'Actualización completada.')
       setReservationsLoaded(false)
       setRmsLoaded(false)
       setIndicatorsLoaded(false)
@@ -710,7 +720,7 @@ function App() {
   </div>
 }
 
-function LoginScreen({ onLogin }: { onLogin: () => void }) {
+function LoginScreen({ onLogin }: { onLogin: (principal: SessionUser) => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -719,11 +729,9 @@ function LoginScreen({ onLogin }: { onLogin: () => void }) {
     if (submitting) return
     setSubmitting(true)
     try {
-      const response = await fetch('/api/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
-      const result = await response.json()
-      if (!response.ok || !result.ok) { setError(result.error || 'No se pudo iniciar sesión'); return }
-      setError(''); setPassword(''); onLogin()
-    } catch { setError('No se pudo conectar al servidor') } finally { setSubmitting(false) }
+      const principal = await apiClient.login(password)
+      setError(''); setPassword(''); onLogin(principal)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo conectar al servidor') } finally { setSubmitting(false) }
   }
   return <div className="login-shell">
     <section className="login-brand-panel"><div className="login-monogram">MS</div><small className="login-version">BUILD 1.17.0</small><p>ISLA HOLBOX · QUINTANA ROO</p><h1>Hotel Mis Sueños</h1><span>Sistema interno de operación y revenue management</span><div className="login-property-line"><b>17</b><small>habitaciones</small></div></section>

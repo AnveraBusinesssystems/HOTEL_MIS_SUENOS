@@ -1,3 +1,4 @@
+import {HMS_CONFIG_RANGES} from '../server/hms-schema.mjs'
 import {hasSession} from '../server/site-auth.mjs'
 import {readSheets} from '../server/google-sheets.mjs'
 import {makeRms} from '../server/rms-data.mjs'
@@ -6,7 +7,7 @@ export default async function handler(req,res){
  if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).json({ok:false,error:{message:'Método no permitido'}})}
  if(!hasSession(req))return res.status(401).json({ok:false,error:{message:'Sesión no válida. Vuelve a iniciar sesión.'}})
  try{
-  const ranges=['CONFIGURACION!A18:E','RESERVAS!G1:L','RESERVAS!Q1:Q','RESERVAS!AC1:AD']
+  const ranges=[HMS_CONFIG_RANGES.rooms,'RESERVAS!G1:L','RESERVAS!Q1:Q','RESERVAS!AC1:AD']
   const data=makeRms(...await readSheets(req,ranges))
   try {
    const [base,recommended]=await readSheets(req,['TARIFAS_BASE_180D!A:M','RMS_RECOMMENDED_180D!A:S'],'1JV17faF2KpSdw15TSqhf3QWpPvy3Cpism--QwTNdqdQ')
