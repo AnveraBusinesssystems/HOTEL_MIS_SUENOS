@@ -245,3 +245,5 @@ tbody tr:hover{background:#f4ede3}
 
 /* Build 1.17 · intentional empty-data presentation */
 .empty-value{color:#a39a90!important}.empty-panel-state{min-height:170px;display:grid;place-items:center;padding:24px;text-align:center;color:#958b81;font-size:9px}.empty-panel-state.compact{min-height:105px}.empty-panel-state.chart-empty{min-height:285px}.notification-empty{margin:0;padding:18px 14px;color:#8c8177;font-size:8px;text-align:center}
+
+.cash-connection-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;border:1px solid #c9b8a8;background:#faf4e9;color:#645246;font-size:12px;line-height:1.45}.cash-connection-notice b,.cash-connection-notice span{display:block}.cash-connection-notice button{flex-shrink:0;padding:8px 12px;border:1px solid #68775a;background:#fff;color:#4c5e41;font-weight:700;cursor:pointer}@media(max-width:600px){.cash-connection-notice{align-items:stretch;flex-direction:column}}

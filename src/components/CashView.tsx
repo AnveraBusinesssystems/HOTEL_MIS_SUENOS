@@ -26,6 +26,10 @@ interface CashViewProps {
   onPurchaseRequestsChange: (updater: (rows: PurchaseRequest[]) => PurchaseRequest[]) => void
   onPurchaseRequestOpened: () => void
   canWrite: boolean
+  readReady: boolean
+  readLoading: boolean
+  readError: string
+  onRetryRead: () => void
   inventoryReady: boolean
   onInventoryPurchase: (input: InventoryPurchaseInput, purchaseId: string) => Promise<boolean>
   onCreateCash: (movement: CashNewMovement, movementId: string) => Promise<boolean>
@@ -49,9 +53,12 @@ type Draft = {
   purchaseItems: Array<{ id: string; product: string; quantity: string; unit: string; total: string }>
 }
 
-const today = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Cancun', year: 'numeric', month: '2-digit', day: '2-digit',
-}).format(new Date())
+function operationalToday() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Cancun', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map(part => [part.type, part.value]))
+  return parts.year + '-' + parts.month + '-' + parts.day
+}
 
 const incomeCategories: CashMovementCategory[] = ['Pago de reserva', 'Anticipo de reserva', 'Venta de restaurante', 'Otro ingreso']
 const expenseCategories: CashMovementCategory[] = ['Compra de inventario', 'Mantenimiento', 'Lavandería', 'Servicios', 'Reembolso', 'Gastos externos', 'Retiro de efectivo', 'Otro gasto']
@@ -96,9 +103,10 @@ const balance = (reservation: Reservation) => Math.max(0, reservation.total - re
 export function CashView({
   role, reservations, movements, days, inventory, purchaseRequests, initialPurchaseRequestId,
   onReservationsChange, onMovementsChange, onDaysChange, onInventoryChange,
-  onPurchaseRequestsChange, onPurchaseRequestOpened, canWrite, inventoryReady, onInventoryPurchase, onCreateCash, onPayReservation, onAnnulCash, onSaveCashDay, onCloseCashDay, onNotify,
+  onPurchaseRequestsChange, onPurchaseRequestOpened, canWrite, readReady, readLoading, readError, onRetryRead, inventoryReady, onInventoryPurchase, onCreateCash, onPayReservation, onAnnulCash, onSaveCashDay, onCloseCashDay, onNotify,
 }: CashViewProps) {
-  const [selectedDate, setSelectedDate] = useState(today)
+  const today = operationalToday()
+  const [selectedDate, setSelectedDate] = useState(operationalToday)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [selectedMovement, setSelectedMovement] = useState<CashMovement | null>(null)
   const [search, setSearch] = useState('')
@@ -130,10 +138,15 @@ export function CashView({
   const unknownBalances = reservations.filter(item => activeReservation(item) && item.paymentKnown === false).length
   const pendingReservations = knownReservations.filter(item => balance(item) > 0).sort((a, b) => balance(b) - balance(a))
   const readyPurchaseRequests = purchaseRequests.filter(item => item.status === 'Tomada en cuenta')
-  const hasCashData = movements.length > 0 || days.length > 0
+  const hasCashData = readReady
   const unverifiedMovements = dayMovements.filter(item => item.status === 'Por revisar')
   const unknownMethods = activeMovements.filter(item => item.paymentMethod === 'Sin registro')
-  const allowCashWrite = canWrite && !isClosed
+  // New movements are safely validated against current HMS_IW in the POST.
+  // A failed initial GET must not disable the form; edits of existing
+  // ledger/closure records still require a verified snapshot.
+  const validOperationalDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) && selectedDate <= today
+  const allowNewMovement = canWrite && !isClosed && validOperationalDate
+  const allowCashWrite = allowNewMovement && readReady && !readLoading
 
   const openPurchaseRequest = (request: PurchaseRequest) => {
     const next = freshDraft('Salida')
@@ -180,7 +193,7 @@ export function CashView({
   if (!canAccess) return <section className="page"><div className="page-heading"><div><p className="eyebrow">CONTROL FINANCIERO</p><h1>Caja</h1><p>Registro operativo de entradas y salidas.</p></div></div><div className="access-note">Tu rol no tiene acceso al movimiento de dinero. Dueño, Gerencia, Administración y Recepción pueden usar este módulo.</div></section>
 
   const openForm = (type: CashMovementType, reservationId = '') => {
-    if (!allowCashWrite) { onNotify('Caja está cerrada o no se pudo conectar a HMS_IW'); return }
+    if (!allowNewMovement) { onNotify('Selecciona una fecha operativa válida y abierta.'); return }
     const next = freshDraft(type)
     if (reservationId) {
       next.reservationId = reservationId
@@ -193,7 +206,7 @@ export function CashView({
   const switchDraftType = (type: CashMovementType) => setDraft(current => current ? freshDraft(type) : null)
 
   const saveMovement = async () => {
-    if (!draft || saving || !allowCashWrite) return
+    if (!draft || saving || !allowNewMovement) return
     const isInventory = draft.type === 'Salida' && draft.category === 'Compra de inventario'
     const amount = isInventory
       ? Math.round(draft.purchaseItems.reduce((sum,item) => sum + Number(item.total),0)*100)/100
@@ -309,7 +322,7 @@ export function CashView({
   }
 
   const closeDay = async () => {
-    if (!recordedDay || recordedDay.countedCash===undefined || saving || isClosed) return
+    if (!recordedDay || recordedDay.countedCash===undefined || saving || !allowCashWrite) return
     if (difference != null && Math.abs(difference) > .009 && (!acceptDifference || !closeNote.trim())) {
       onNotify('Explica y acepta expresamente la diferencia antes de cerrar.')
       return
@@ -351,15 +364,18 @@ export function CashView({
       <div><p className="eyebrow">CONTROL FINANCIERO OPERATIVO</p><h1>Caja</h1><p>Todo movimiento real de dinero, con responsable y trazabilidad.</p></div>
       <div className="cash-heading-actions">
         <label><span>FECHA DE OPERACIÓN</span><input type="date" value={selectedDate} onChange={event => setSelectedDate(event.target.value)}/></label>
-        <button className="cash-add expense" disabled={!allowCashWrite} onClick={() => openForm('Salida')}><Receipt size={15}/> Registrar gasto</button>
-        <button className="cash-add income" disabled={!allowCashWrite} onClick={() => openForm('Entrada')}><Plus size={15}/> Registrar entrada</button>
+        <button className="cash-add expense" disabled={!allowNewMovement || saving} onClick={() => openForm('Salida')}><Receipt size={15}/> Registrar gasto</button>
+        <button className="cash-add income" disabled={!allowNewMovement || saving} onClick={() => openForm('Entrada')}><Plus size={15}/> Registrar entrada</button>
       </div>
     </section>
 
+    {!readReady && <div className="cash-connection-notice" role="status"><div><b>{readLoading ? 'Consultando Caja…' : 'No se pudo actualizar Caja'}</b><span>{readLoading ? 'Puedes preparar un movimiento. Se validará contra HMS_IW antes de guardarlo.' : (readError || 'No hay una lectura confirmada de HMS_IW.') + ' Puedes registrar un movimiento; el servidor comprobará el día antes de guardarlo.'}</span></div>{!readLoading && <button type="button" onClick={onRetryRead}>Reintentar consulta</button>}</div>}
+    {isClosed && <div className="cash-connection-notice" role="status"><div><b>Día cerrado</b><span>Selecciona otra fecha abierta para registrar movimientos.</span></div></div>}
+    {!validOperationalDate && <div className="cash-connection-notice" role="status">Selecciona una fecha válida que no sea futura.</div>}
     <section className="cash-summary">
       <article><span><CircleDollarSign size={14}/> Entradas</span><strong className="positive">{hasCashData ? money(entries) : '—'}</strong><small>{hasCashData ? `${activeMovements.filter(item => item.type === 'Entrada').length} movimientos` : 'Sin datos'}</small></article>
       <article><span><Receipt size={14}/> Salidas</span><strong className="negative">{hasCashData ? money(exits) : '—'}</strong><small>{hasCashData ? `${activeMovements.filter(item => item.type === 'Salida').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><Landmark size={14}/> Flujo neto</span><strong className={hasCashData ? entries - exits >= 0 ? 'positive' : 'negative' : ''}>{hasCashData ? money(entries - exits) : '—'}</strong><small>{hasCashData ? 'Entradas menos salidas' : 'Sin datos'}</small></article>
+      <article><span><Landmark size={14}/> Flujo neto</span><strong className={hasCashData ? entries - exits >= 0 ? 'positive' : 'negative' : ''}>{hasCashData ? money(entries - exits) : '—'}</strong><small>{hasCashData ? 'Entradas menos salidas' : 'Sin lectura confirmada'}</small></article>
       <article><span><Banknote size={14}/> Efectivo esperado</span><strong>{expectedCash !== null ? money(expectedCash) : '—'}</strong><small>{hasOpening ? `Incluye fondo inicial de ${money(day.openingCash)}` : 'Fondo inicial sin registrar'}</small></article>
       <article><span><FileText size={14}/> Pendiente en reservas</span><strong>{knownReservations.length ? money(outstanding) : '—'}</strong><small>{`${pendingReservations.length} con saldo conocido · ${unknownBalances} sin conciliar`}</small></article>
     </section>
@@ -392,11 +408,11 @@ export function CashView({
         <section className="panel cash-control"><header><div><span>CONTROL DE EFECTIVO</span><h2>Conteo del día</h2></div></header><div className="cash-control-body">
           <div><span>Fondo inicial</span><b>{hasOpening ? money(day.openingCash) : 'Sin registro'}</b></div><div><span>Movimiento neto</span><b>{hasCashData ? money(cashEntries - cashExits) : '—'}</b></div><div className="expected"><span>Efectivo esperado</span><b>{expectedCash !== null ? money(expectedCash) : '—'}</b></div>
           {day.countedCash !== undefined && <div className="count-result"><span>Efectivo contado</span><b>{money(day.countedCash)}</b><em className={difference === 0 ? 'positive' : 'negative'}>{difference === 0 ? 'Caja cuadrada' : `Diferencia ${money(difference ?? 0)}`}</em></div>}
-          <label><span>FONDO INICIAL</span><div><input type="number" min="0" step="0.01" disabled={isClosed || saving || !canWrite} value={openingDraft} onChange={event => setOpeningDraft(event.target.value)} placeholder={recordedDay ? money(day.openingCash) : 'Registrar apertura'}/><button disabled={isClosed || saving || !canWrite} onClick={() => void saveOpening()}>Guardar fondo</button></div></label>
-          <label><span>REGISTRAR CONTEO</span><div><input type="number" min="0" step="0.01" disabled={!hasOpening || isClosed || saving || !canWrite} value={counted} onChange={event => setCounted(event.target.value)} placeholder="0.00"/><button disabled={!hasOpening || isClosed || saving || !canWrite} onClick={() => void saveCount()}>Guardar conteo</button></div></label>
-          <label><span>CIERRE DEL DÍA</span><div><input value={closeNote} disabled={!recordedDay || isClosed || saving || !canWrite} onChange={event => setCloseNote(event.target.value)} placeholder="Nota de cierre / justificación"/></div></label>
+          <label><span>FONDO INICIAL</span><div><input type="number" min="0" step="0.01" disabled={saving || !allowCashWrite} value={openingDraft} onChange={event => setOpeningDraft(event.target.value)} placeholder={recordedDay ? money(day.openingCash) : 'Registrar apertura'}/><button disabled={saving || !allowCashWrite} onClick={() => void saveOpening()}>Guardar fondo</button></div></label>
+          <label><span>REGISTRAR CONTEO</span><div><input type="number" min="0" step="0.01" disabled={!hasOpening || saving || !allowCashWrite} value={counted} onChange={event => setCounted(event.target.value)} placeholder="0.00"/><button disabled={!hasOpening || saving || !allowCashWrite} onClick={() => void saveCount()}>Guardar conteo</button></div></label>
+          <label><span>CIERRE DEL DÍA</span><div><input value={closeNote} disabled={!recordedDay || saving || !allowCashWrite} onChange={event => setCloseNote(event.target.value)} placeholder="Nota de cierre / justificación"/></div></label>
           {difference !== undefined && Math.abs(difference) > .009 && <label><input type="checkbox" disabled={isClosed || saving} checked={acceptDifference} onChange={event => setAcceptDifference(event.target.checked)}/> Acepto la diferencia de efectivo indicada</label>}
-          <button className="primary-action" disabled={!recordedDay || recordedDay.countedCash === undefined || isClosed || saving || !canWrite} onClick={() => void closeDay()}>{isClosed ? 'Día cerrado' : 'Cerrar caja del día'}</button>
+          <button className="primary-action" disabled={!recordedDay || recordedDay.countedCash === undefined || saving || !allowCashWrite} onClick={() => void closeDay()}>{isClosed ? 'Día cerrado' : 'Cerrar caja del día'}</button>
         </div></section>
 
         <section className="panel cash-breakdown"><header><div><span>SALIDAS</span><h2>Gasto por categoría</h2></div></header><div>{expensesByCategory.length ? expensesByCategory.map(([category, amount]) => <p key={category}><span>{category}</span><b>{money(amount)}</b></p>) : <small>Sin gastos registrados este día.</small>}</div></section>
@@ -407,7 +423,7 @@ export function CashView({
       </aside>
     </section>
 
-    {draft && <MovementDialog draft={draft} reservations={pendingReservations} inventory={inventory} error={formError} saving={saving} canWrite={allowCashWrite} inventoryReady={inventoryReady} onChange={setDraft} onSwitchType={switchDraftType} onClose={() => {setDraft(null);retry.current=null}} onSave={() => void saveMovement()}/>}
+    {draft && <MovementDialog draft={draft} reservations={pendingReservations} inventory={inventory} error={formError} saving={saving} canWrite={allowNewMovement} inventoryReady={inventoryReady} onChange={setDraft} onSwitchType={switchDraftType} onClose={() => {setDraft(null);retry.current=null}} onSave={() => void saveMovement()}/>}
     {selectedMovement && <MovementDetail movement={selectedMovement} canAnnul={canAnnul && allowCashWrite && !saving} onClose={() => setSelectedMovement(null)} onAnnul={reason => void annul(selectedMovement,reason)}/>}
   </section>
 }

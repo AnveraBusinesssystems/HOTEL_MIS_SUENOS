@@ -79,6 +79,7 @@ function App() {
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [cashLoaded, setCashLoaded] = useState(false)
   const [cashReady, setCashReady] = useState(false)
+  const [cashError, setCashError] = useState('')
   const [cashLoading, setCashLoading] = useState(false)
   const [operationLoaded, setOperationLoaded] = useState(false)
   const [operationReady, setOperationReady] = useState(false)
@@ -203,6 +204,7 @@ function App() {
   const loadCash = async (refresh = false) => {
     if (!hotelService.cashCanRead || cashLoading) return false
     setCashLoading(true)
+    setCashError('')
     try {
       const payload = await hotelService.getCash(refresh)
       setData(current => current ? { ...current, ...payload } : current)
@@ -211,6 +213,7 @@ function App() {
       return true
     } catch (error) {
       console.warn('No fue posible cargar Caja.', error)
+      setCashError(error instanceof Error ? error.message : 'No se pudo consultar HMS_IW.')
       setCashLoaded(true) // Intentado: evita reintentos infinitos desde useEffect
       setCashReady(false)
       return false
@@ -219,33 +222,46 @@ function App() {
     }
   }
 
+  const reloadCashAfterWrite = async () => {
+    // A successful mutation is final even if the independent read fails.
+    // Never encourage the operator to register the same expense again.
+    try {
+      const payload = await hotelService.getCash(true)
+      setData(current => current ? { ...current, ...payload } : current)
+      setCashLoaded(true)
+      setCashReady(true)
+      setCashError('')
+    } catch (error) {
+      setCashReady(false)
+      setCashLoaded(true)
+      setCashError('El cambio fue guardado, pero no se pudo actualizar la lista. Usa Reintentar consulta; no registres el movimiento de nuevo.')
+      console.warn('Caja: escritura confirmada, lectura posterior no disponible.', error)
+    }
+  }
+
   const createCashMovement = async (movement: Parameters<typeof hotelService.createCashMovement>[0], movementId: string) => {
     await hotelService.createCashMovement(movement, movementId)
-    const payload = await hotelService.getCash(true)
-    setData(current => current ? { ...current, ...payload } : current)
+    await reloadCashAfterWrite()
     setOperationLoaded(false)
     return true
   }
 
   const annulCashMovement = async (movementId: string, reason: string) => {
     await hotelService.annulCashMovement(movementId, reason)
-    const payload = await hotelService.getCash(true)
-    setData(current => current ? { ...current, ...payload } : current)
+    await reloadCashAfterWrite()
     setOperationLoaded(false)
     return true
   }
 
   const saveCashDay = async (date: string, fields: { openingCash?: number; countedCash?: number }) => {
     await hotelService.saveCashDay(date, fields)
-    const payload = await hotelService.getCash(true)
-    setData(current => current ? { ...current, ...payload } : current)
+    await reloadCashAfterWrite()
     return true
   }
 
   const closeCashDay = async (date: string, note: string, acceptDifference: boolean) => {
     await hotelService.closeCashDay(date, note, acceptDifference)
-    const payload = await hotelService.getCash(true)
-    setData(current => current ? { ...current, ...payload } : current)
+    await reloadCashAfterWrite()
     return true
   }
 
@@ -253,11 +269,9 @@ function App() {
     reservationKey: string, amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia',
     paymentId: string, category: 'Pago de reserva' | 'Anticipo de reserva',
   ) => {
-    await hotelService.recordReservationPayment(reservationKey, amount, method, paymentId, category)
-    const [cash, bookings] = await Promise.all([
-      hotelService.getCash(true), hotelService.getReservations(true),
-    ])
-    setData(current => current ? { ...current, ...cash, ...bookings } : current)
+    const saved = await hotelService.recordReservationPayment(reservationKey, amount, method, paymentId, category)
+    setData(current => current ? { ...current, reservations: current.reservations.map(row => row.subReservationId === reservationKey ? saved : row) } : current)
+    await reloadCashAfterWrite()
     setOperationLoaded(false)
     return true
   }
@@ -692,7 +706,9 @@ function App() {
         onReservationsChange={updateReservations} onMovementsChange={updateCashMovements}
         onDaysChange={updateCashDays} onInventoryChange={updateInventory}
         onPurchaseRequestsChange={updatePurchaseRequests} onPurchaseRequestOpened={() => setCashPurchaseRequestId(undefined)}
-        canWrite={hotelService.cashCanWrite && cashReady && !cashLoading}
+        canWrite={hotelService.cashCanWrite}
+        readReady={cashReady} readLoading={cashLoading || !cashLoaded} readError={cashError}
+        onRetryRead={() => { void loadCash(true) }}
         inventoryReady={inventoryReady && !inventoryLoading}
         onInventoryPurchase={recordInventoryPurchase}
         onCreateCash={createCashMovement} onAnnulCash={annulCashMovement} onSaveCashDay={saveCashDay}
