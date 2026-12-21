@@ -338,7 +338,7 @@ export type CashPaymentMethod = 'Efectivo' | 'Tarjeta' | 'Transferencia'
 export type CashArea = 'Reservas' | 'Recepción' | 'Restaurante' | 'Lavandería' | 'Limpieza' | 'Mantenimiento' | 'Administración' | 'Otros'
 export type CashMovementCategory =
   | 'Pago de reserva' | 'Anticipo de reserva' | 'Venta de restaurante' | 'Otro ingreso'
-  | 'Compra de inventario' | 'Agua' | 'Cocina' | 'Comisiones' | 'Gasto externo' | 'Luz' | 'Salarios'
+  | 'Depósito' | 'Restaurante' | 'Compra de inventario' | 'Agua' | 'Cocina' | 'Comisiones' | 'Gasto externo' | 'Luz' | 'Salarios'
   | 'Mantenimiento' | 'Lavandería' | 'Servicios'
   | 'Reembolso' | 'Retiro de efectivo' | 'Gastos externos' | 'Otro gasto'
   | 'Cobro de tour' | 'Pago a proveedor de tour' | 'Comisión de tour a recepción' | 'Pago al hotel por tour' | 'Sin clasificar'

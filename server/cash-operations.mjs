@@ -23,6 +23,8 @@ const mapping={
  'Otro ingreso':['Otros ingresos','Recepción','Entrada'],
  'Agua':['Agua','Administración','Salida'],
  'Cocina':['Cocina','Restaurante','Salida'],
+ 'Restaurante':['Cocina','Restaurante','Salida'],
+ 'Depósito':['Depósitos y retiros','Administración','Entrada'],
  'Comisiones':['Comisiones','Administración','Salida'],
  'Gasto externo':['Gasto externo','Administración','Salida'],
  'Luz':['Luz','Administración','Salida'],
@@ -37,7 +39,7 @@ const mapping={
  'Reembolso':['Reembolsos','Recepción','Salida'],
  'Cobro de tour':['Tours y excursiones','Recepción','Entrada'],
 }
-const independent=['Venta de restaurante','Otro ingreso','Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Salarios','Servicios','Gastos externos','Retiro de efectivo']
+const independent=['Depósito','Restaurante','Venta de restaurante','Otro ingreso','Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Salarios','Servicios','Gastos externos','Retiro de efectivo']
 const metadata=r=>{try{return JSON.parse(r[15])??{}}catch{return {}}}
 const category=r=>{const tag=metadata(r).category;if(mapping[tag]?.[0]===r[4])return tag;if(r[4]==='Comisiones bancarias')return 'Comisiones';if(Object.hasOwn(mapping,r[4]))return r[4];return (r[4]==='Otros gastos'?'Otro gasto':Object.keys(mapping).find(k=>mapping[k][0]===r[4]&&mapping[k][2]===r[3]))??'Sin clasificar'}
 const closed=r=>['Cerrado','Revisado'].includes(r?.[17])

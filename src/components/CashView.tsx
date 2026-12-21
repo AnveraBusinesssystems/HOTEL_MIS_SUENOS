@@ -62,8 +62,8 @@ function operationalToday() {
   return parts.year + '-' + parts.month + '-' + parts.day
 }
 
-const incomeCategories: CashMovementCategory[] = ['Pago de reserva', 'Anticipo de reserva', 'Venta de restaurante', 'Otro ingreso']
-export const expenseCategories: CashMovementCategory[] = ['Agua', 'Cocina', 'Comisiones', 'Gasto externo', 'Lavandería', 'Luz', 'Mantenimiento', 'Otro gasto', 'Reembolso', 'Salarios', 'Servicios']
+const incomeCategories: CashMovementCategory[] = ['Anticipo de reserva', 'Depósito', 'Otro ingreso', 'Pago de reserva', 'Venta de restaurante']
+export const expenseCategories: CashMovementCategory[] = ['Agua', 'Cocina', 'Comisiones', 'Gasto externo', 'Lavandería', 'Luz', 'Mantenimiento', 'Otro gasto', 'Reembolso', 'Restaurante', 'Salarios', 'Servicios']
 const methods: CashPaymentMethod[] = ['Efectivo', 'Tarjeta', 'Transferencia']
 const newPurchaseItem = () => ({ id: crypto.randomUUID(), product: '', quantity: '', unit: '', total: '' })
 const areaForCategory: Record<CashMovementCategory, CashArea> = {
@@ -74,6 +74,8 @@ const areaForCategory: Record<CashMovementCategory, CashArea> = {
   'Compra de inventario': 'Administración',
   Agua: 'Administración',
   Cocina: 'Restaurante',
+  Restaurante: 'Restaurante',
+  Depósito: 'Administración',
   Comisiones: 'Administración',
   'Gasto externo': 'Administración',
   Luz: 'Administración',
