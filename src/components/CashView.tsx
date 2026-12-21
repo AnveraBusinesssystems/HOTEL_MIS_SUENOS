@@ -192,11 +192,14 @@ export function CashView({
     onPurchaseRequestOpened()
   }, [initialPurchaseRequestId])
 
-  const methodTotals = [...methods, ...(unknownMethods.length ? ['Sin registro'] : [])].map(method => ({
-    method,
-    entries: periodActive.filter(item => item.type === 'Entrada' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
-    exits: periodActive.filter(item => item.type === 'Salida' && item.paymentMethod === method).reduce((sum, item) => sum + item.amount, 0),
-  }))
+  const methodTotals = ['Efectivo', 'Banco', ...(unknownMethods.length ? ['Sin registro'] : []), 'Combinado'].map(method => {
+    const matches = (item: typeof periodActive[number]) => method === 'Combinado' || (method === 'Banco' ? ['Tarjeta','Transferencia'].includes(item.paymentMethod) : item.paymentMethod === method)
+    return {
+      method,
+      entries: periodActive.filter(item => item.type === 'Entrada' && matches(item)).reduce((sum, item) => sum + item.amount, 0),
+      exits: periodActive.filter(item => item.type === 'Salida' && matches(item)).reduce((sum, item) => sum + item.amount, 0),
+    }
+  })
 
   const expensesByCategory = useMemo(() => {
     const totals = new Map<CashMovementCategory, number>()
