@@ -65,3 +65,19 @@ export function makeCashflow(rows,period,summaryRevenue=null){
  const dailyArrivals=arrivals.map(d=>({date:d.date,...Object.fromEntries(Object.keys(arrivalTotals).map(k=>[k,round(d[k])]))}))
  return {period,channels,totals,dailyArrivals,arrivalTotals,summaryRevenue,delta:summaryRevenue===null?null:round(totals.revenue-summaryRevenue),generatedAt:new Date().toISOString()}
 }
+
+// Pending cash, not gross receivables or accounting provisions. r is RESERVAS G:AB.
+export function reservationForecastCollection(r){
+ const total=finite(r[14]),paid=finite(r[15]),balance=finite(r[16])
+ if(total===null||total<0||paid!==null&&paid<0||balance!==null&&balance<0)return null
+ if(paid===null&&balance===null)return null
+ const outstanding=balance??(total-paid)
+ const paidRecorded=paid??(total-balance)
+ if(outstanding<-.015||paidRecorded<-.015||outstanding>total+.015||paidRecorded>total+.015||Math.abs(total-paidRecorded-outstanding)>.015)return null
+ if(outstanding<=.005)return 0
+ const collect=addReservation(empty(),r,1,channel(r[21]||r[9]))
+ if(collect===undefined)return null
+ // Withheld taxes may leave a gross balance even after the net settlement has
+ // been completely received. Do not project that difference as another payment.
+ return round(Math.max(0,Math.min(outstanding,collect-paidRecorded)))
+}

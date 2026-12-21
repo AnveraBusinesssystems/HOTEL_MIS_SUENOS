@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { money, percent } from '../utils'
 import { apiClient } from '../services/apiClient'
 import './CashflowView.css'
+import { CashflowForecastView } from './CashflowForecastView'
 
 type Amounts = {
  reservations:number; revenue:number; taxes:number; gross:number; modeledRevenue:number; modeledGross:number;
@@ -25,6 +26,10 @@ const description:Record<string,string> = {
 }
 const mx=(v:number)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:2}).format(v)
 export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
+ const [view,setView]=useState<'actual'|'forecast'>('actual')
+ return view==='forecast'?<CashflowForecastView onBack={onBack} onActual={()=>setView('actual')}/>:<ActualCashflowView period={period} onBack={onBack} onForecast={()=>setView('forecast')}/>
+}
+function ActualCashflowView({period,onBack,onForecast}:{period:string;onBack:()=>void;onForecast:()=>void}){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
@@ -51,6 +56,7 @@ export function CashflowView({period,onBack}:{period:string;onBack:()=>void}){
  const dateLabel=(day:string)=>new Intl.DateTimeFormat('es-MX',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'))
  return <div className="page cashflow-page">
   <section className="page-heading"><div><button className="cashflow-back" onClick={onBack}><ArrowLeft size={15}/> Volver a Resumen</button><p className="eyebrow">TESORERÍA · PREVISIÓN</p><h1>Cashflow de ingresos</h1><p>{title} · Entradas por llegada y liquidaciones por estancia.</p></div><button className="cashflow-refresh" disabled={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={15}/> {loading?'Consultando…':'Actualizar'}</button></section>
+  <div className="cashflow-forecast-nav"><div className="cashflow-chart-modes" role="group" aria-label="Vista de Cashflow"><button type="button" aria-pressed={true}>Cashflow actual</button><button type="button" aria-pressed={false} onClick={onForecast}>Pronóstico</button></div></div>
   {error&&<div className="system-demo-banner" role="alert">{error}</div>}
   {loading&&<div className="panel empty-panel-state" role="status">Calculando liquidaciones por canal…</div>}
   {!loading&&snapshot&&t&&<>

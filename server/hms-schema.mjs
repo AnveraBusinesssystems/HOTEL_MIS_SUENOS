@@ -282,6 +282,11 @@ export const HMS_TABLES = Object.freeze({
       "M"
     ]
   },
+  "CASHFLOW_PRONOSTICO": {
+    "headerRow": 1,
+    "headers": ["Fecha", "Monto de gasto", "Concepto"],
+    "writable": ["A", "B", "C"]
+  },
   "CIERRES_CAJA": {
     "headerRow": 5,
     "headers": [
