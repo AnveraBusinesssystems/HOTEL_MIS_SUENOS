@@ -293,7 +293,7 @@ export function CashView({
       }
     }
     const allowedIndependent = draft.type === 'Entrada'
-      ? ['Venta de restaurante', 'Otro ingreso']
+      ? ['Depósito', 'Venta de restaurante', 'Otro ingreso']
       : expenseCategories.filter(category => category !== 'Reembolso')
     if (!linksReservation && !isRefund && !isInventory && !allowedIndependent.includes(draft.category)) {
       setFormError('Este movimiento requiere conectar Inventario, Tours o el flujo especializado correspondiente.')
