@@ -140,7 +140,7 @@ export function CashView({
   const day: CashDay = recordedDay ?? { date: selectedDate, openingCash: 0 }
   const isClosed = recordedDay?.closed === true
   const hasOpening = Boolean(recordedDay) && recordedDay?.openingKnown !== false
-  const dayMovements = movements.filter(item => item.date === selectedDate)
+  const dayMovements = movements.filter(item => item.date === selectedDate && item.status !== 'Anulado')
   const activeMovements = dayMovements.filter(item => item.status === 'Registrado')
   const weekStart = new Date(today+'T00:00:00Z')
   weekStart.setUTCDate(weekStart.getUTCDate() - (weekStart.getUTCDay()+6)%7)
@@ -387,11 +387,13 @@ export function CashView({
     }
     setSaving(true)
     try {
-      await onAnnulCash(movement.id,reason)
+      const ok = await onAnnulCash(movement.id,reason)
+      if (!ok) throw new Error('No se confirmó la anulación.')
+      onMovementsChange(rows => rows.filter(item => item.id !== movement.id))
       setSelectedMovement(null)
-      onNotify('Movimiento anulado; el historial permanece')
+      onNotify('Movimiento anulado y excluido de Caja.')
     } catch (error) {
-      console.warn(error);onNotify('No se confirmó la anulación')
+      console.warn(error);onNotify(error instanceof Error ? error.message : 'No se confirmó la anulación')
     } finally {setSaving(false)}
   }
 
@@ -546,6 +548,6 @@ function MovementDetail({ movement, canAnnul, onClose, onAnnul }: { movement: Ca
     {Boolean(movement.purchaseItems?.length) && <section className="drawer-section purchase-detail"><span className="drawer-label">PRODUCTOS DE LA COMPRA</span><div className="purchase-detail-head"><span>Producto</span><span>Cantidad</span><span>Unidad</span><span>Total</span></div>{movement.purchaseItems?.map((item, index) => <div className="purchase-detail-row" key={`${item.product}-${index}`}><b>{item.product}</b><span>{item.quantity}</span><span>{item.unit}</span><strong>{money(item.total)}</strong></div>)}</section>}
     {movement.tourId && movement.status === 'Registrado' && <section className="annulment-note"><AlertTriangle size={15}/><p>Este movimiento se originó en Tours. Las correcciones se harán desde ese flujo para mantener Caja y el tour sincronizados.</p></section>}
     {movement.status === 'Anulado' && <section className="annulment-note"><AlertTriangle size={15}/><p>Anulado por {movement.annulledBy}. El registro se conserva para auditoría.</p></section>}
-    <footer><button onClick={onClose}>Cerrar</button>{canAnnul && movement.status === 'Registrado' && !movement.tourId && !movement.reservationId && !movement.purchaseId && <><input aria-label="Motivo de anulación" maxLength={250} value={reason} onChange={event => setReason(event.target.value)} placeholder="Motivo obligatorio"/><button className="danger-action" disabled={!reason.trim()} onClick={() => onAnnul(reason.trim())}>Anular movimiento</button></>}</footer>
+    <footer><button onClick={onClose}>Cerrar</button>{canAnnul && movement.status === 'Registrado' && !movement.tourId && !movement.reservationId && !movement.purchaseId && <><input aria-label="Motivo de anulación" maxLength={250} value={reason} onChange={event => setReason(event.target.value)} placeholder="Motivo opcional"/><button className="danger-action" onClick={() => { if (window.confirm('¿Anular este movimiento? Se excluirá de los saldos de Caja.')) onAnnul(reason.trim() || 'Anulación solicitada desde Caja') }}>Anular movimiento</button></>}</footer>
   </aside></div>
 }
