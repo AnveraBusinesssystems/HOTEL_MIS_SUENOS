@@ -15,7 +15,7 @@ function fake(){
  [HMS_CONFIG_RANGES.rooms]:[['Habitación'],['NAY-17','NAY','','','Sí']],
  [HMS_CONFIG_RANGES.financialCategories]:[['ID'],['ING','Alojamiento','Entrada','Recepción y Reservas','','Sí'],['MANT','Mantenimiento y reparaciones','Salida','Mantenimiento y Alberca','','Sí'],['ADM','Reembolsos','Ambos','Administración y Finanzas','','Sí'],['S','Nómina y honorarios','Salida','Administración y Finanzas','','Sí'],['AG','Agua','Salida','Administración y Finanzas','','Sí'],['LU','Luz','Salida','Administración y Finanzas','','Sí'],['CO','Comisiones','Salida','Administración y Finanzas','','Sí'],['GX','Gasto externo','Salida','Administración y Finanzas','','Sí'],['CK','Cocina','Salida','Alimentos y Bebidas / Cocina','','Sí'],['LAV','Lavandería','Salida','Lavandería','','Sí'],['SER','Servicios públicos','Salida','Administración y Finanzas','','Sí'],['OT','Otros gastos','Salida','Operación General','','Sí']],
  [HMS_CONFIG_RANGES.departments]:[['ID'],['REC','Recepción y Reservas','','Sí'],['MAN','Mantenimiento y Alberca','','Sí'],['ADM','Administración y Finanzas','','Sí'],['CO','Alimentos y Bebidas / Cocina','','Sí'],['LAV','Lavandería','','Sí'],['GEN','Operación General','','Sí']],
- [HMS_CONFIG_RANGES.paymentMethods]:[['Método'],['Efectivo','Caja','Sí'],['Tarjeta','Banco','Sí']]
+ [HMS_CONFIG_RANGES.paymentMethods]:[['Método'],['Efectivo','Caja','Sí'],['Tarjeta','Banco','Sí'],['Transferencia','Banco','Sí']]
  }
  const commits=[]
  return {data,row,commits,async readTable(t){return data[t]},async readRanges(r){return r.map(k=>ranges[k])},async commit(patches){commits.push(patches);for(const p of patches){const i=p.row-HMS_TABLES[p.table].headerRow;const r=data[p.table][i]??=[];for(const [k,v] of Object.entries(p.values))r[k.charCodeAt(0)-65]=v===null?'':v}}}
@@ -101,22 +101,35 @@ test('each independent category stores and returns its intended label',async()=>
  const tx=fake();await assert.rejects(cashAction(tx,{...move,movement:{...move.movement,category:'Reembolso'}},principal,now),/origen/)
 })
 
-test('manager can register card movement but only sees or annuls cash; owner retains full ledger',async()=>{
- const tx=fake(),manager={id:'USR-MANAGER',role:'Gerencia'}
- const bankId=cashId.replace(/0000$/,'0001')
+test('manager records and reviews all methods today but cannot add, annul or close a prior day',async()=>{
+ const tx=fake(),manager={id:'USR-MANAGER',role:'Gerencia'},owner={...principal,role:'Dueño'}
+ const cardId=cashId.replace(/0000$/,'0001'),transferId=cashId.replace(/0000$/,'0002'),oldId=cashId.replace(/0000$/,'0003')
  await cashAction(tx,move,manager,now)
- await cashAction(tx,{...move,movementId:bankId,movement:{...move.movement,paymentMethod:'Tarjeta'}},manager,now)
+ await cashAction(tx,{...move,movementId:cardId,movement:{...move.movement,paymentMethod:'Tarjeta'}},manager,now)
+ await cashAction(tx,{...move,movementId:transferId,movement:{...move.movement,paymentMethod:'Transferencia'}},manager,now)
+ const prior={...move,movementId:oldId,movement:{...move.movement,date:'2026-12-19',paymentMethod:'Tarjeta'}}
+ await assert.rejects(cashAction(tx,prior,manager,now),/solo puede registrar movimientos de hoy/)
+ await cashAction(tx,prior,owner,now)
+ await assert.rejects(cashAction(tx,{action:'cash.day.save',date:'2026-12-19',openingCash:100},manager,now),/Caja de hoy/)
+ await cashAction(tx,{action:'cash.day.save',date:'2026-12-19',openingCash:100},owner,now)
+ await cashAction(tx,{action:'cash.day.save',date:'2026-12-20',openingCash:500,countedCash:400},manager,now)
  const full=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now)
- assert.deepEqual(cashForPrincipal(full,manager).cashMovements.map(x=>x.id),[cashId])
- assert.equal(cashForPrincipal(full,{...principal,role:'Dueño'}).cashMovements.length,2)
- await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:bankId,reason:'Error'},manager,now),/no encontrado/)
- await cashAction(tx,{action:'cash.movement.annul',movementId:bankId,reason:'Error'},principal,now)
+ assert.deepEqual(cashForPrincipal(full,manager).cashMovements.map(x=>x.paymentMethod),['Efectivo','Tarjeta','Transferencia'])
+ assert.deepEqual(cashForPrincipal(full,manager).cashDays.map(x=>x.date),['2026-12-20'])
+ assert.equal(cashForPrincipal(full,owner).cashMovements.length,4)
+ await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:oldId,reason:'Error'},manager,now),/fecha operativa/)
+ await cashAction(tx,{action:'cash.movement.annul',movementId:cardId,reason:'Error'},manager,now)
  assert.equal(makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[1].status,'Anulado')
+ const close=await cashAction(tx,{action:'cash.day.close',date:'2026-12-20'},manager,now)
+ assert.equal(close.difference,0) // Transfer expense does not affect cash in the drawer.
 })
 test('GET Caja scopes actual response by signed identity, not query parameters',async()=>{
- const tx=fake()
- await cashAction(tx,move,principal,now)
- await cashAction(tx,{...move,movementId:cashId.replace(/0000$/,'0001'),movement:{...move.movement,paymentMethod:'Tarjeta'}},principal,now)
+ const tx=fake(),realNow=new Date()
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Cancun',year:'numeric',month:'2-digit',day:'2-digit'}).format(realNow)
+ const yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+ await cashAction(tx,{...move,movement:{...move.movement,date:today}},principal,realNow)
+ await cashAction(tx,{...move,movementId:cashId.replace(/0000$/,'0001'),movement:{...move.movement,date:today,paymentMethod:'Tarjeta'}},principal,realNow)
+ await cashAction(tx,{...move,movementId:cashId.replace(/0000$/,'0002'),movement:{...move.movement,date:yesterday,paymentMethod:'Tarjeta'}},principal,realNow)
  const keys=['GCP_PROJECT_NUMBER','GCP_WORKLOAD_IDENTITY_POOL_ID','GCP_WORKLOAD_IDENTITY_PROVIDER_ID','GCP_SERVICE_ACCOUNT_EMAIL','GOOGLE_SPREADSHEET_ID','HMS_SITE_PASSWORD','HMS_MANAGER_PASSWORD','HMS_SESSION_SECRET']
  const prior=Object.fromEntries(keys.map(k=>[k,process.env[k]])),originalFetch=globalThis.fetch
  try{
@@ -127,13 +140,13 @@ test('GET Caja scopes actual response by signed identity, not query parameters',
    const data=u.hostname==='sts.googleapis.com'?{access_token:'stub-sts'}:u.hostname==='iamcredentials.googleapis.com'?{accessToken:'stub-access'}:{valueRanges:[{values:tx.data.MOVIMIENTOS_CAJA},{values:tx.data.CIERRES_CAJA}]}
    return {ok:true,json:async()=>data}
   }
-  for(const [pin,count] of [['0123',2],['4567',1]]){
+  for(const [pin,count] of [['0123',3],['4567',2]]){
    const cookie=sessionCookie(Date.now(),principalForPassword(pin)).split(';')[0]
    const res={setHeader(){},status(n){this.code=n;return this},json(v){this.payload=v;return this}}
    await cashHandler({method:'GET',headers:{cookie,'x-vercel-oidc-token':'stub'},query:{role:'Dueño'}},res)
    assert.equal(res.code,200)
    assert.equal(res.payload.data.cashMovements.length,count)
-   if(count===1)assert.equal(res.payload.data.cashMovements[0].paymentMethod,'Efectivo')
+   if(count===2){assert.deepEqual(res.payload.data.cashMovements.map(x=>x.paymentMethod),['Efectivo','Tarjeta']);assert.ok(res.payload.data.cashMovements.every(x=>x.date===today))}
   }
  }finally{globalThis.fetch=originalFetch;for(const k of keys){if(prior[k]===undefined)delete process.env[k];else process.env[k]=prior[k]}}
 })

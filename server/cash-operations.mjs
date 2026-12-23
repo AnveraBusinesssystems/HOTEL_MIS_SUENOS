@@ -118,9 +118,11 @@ export function makeCash(ledger,closures,now=new Date()){
  }
  return {cashMovements,cashDays,generatedAt:now.toISOString()}
 }
-// Gerencia can record any valid payment method, but only sees the cash ledger.
+// Gerencia receives today's operational records, never the historic bank ledger.
 export function cashForPrincipal(snapshot,principal){
- return principal?.role==='Gerencia'?{...snapshot,cashMovements:snapshot.cashMovements.filter(m=>m.paymentMethod==='Efectivo')}:snapshot
+ if(principal?.role!=='Gerencia')return snapshot
+ const today=dateKey(clock(new Date(snapshot.generatedAt)).day)
+ return {...snapshot,cashMovements:snapshot.cashMovements.filter(m=>m.date===today),cashDays:snapshot.cashDays.filter(d=>d.date===today)}
 }
 export async function readCash(req,principal){const [ledger,closures]=await readSheets(req,[tableRange(M),tableRange(C)]);validateHeader(M,ledger[0]);validateHeader(C,closures[0]);return cashForPrincipal(makeCash(ledger,closures),principal)}
 export async function cashAction(tx,request,principal,now=new Date()){
@@ -132,6 +134,7 @@ export async function cashAction(tx,request,principal,now=new Date()){
   requireThat(independent.includes(m.category)&&mapping[m.category][2]===m.type,'Movimiento requiere su módulo de origen.')
   const duplicate=unique(ledger,r=>r[0]===mid)
   if(duplicate){const r=duplicate.r;requireThat(r[2]===day&&r[3]===m.type&&category(r)===m.category&&r[6]===description&&r[7]===m.paymentMethod&&cents(r[8])===amount&&r[13]==='Activo'&&!r[9]&&!r[10]&&!r[11],'ID de movimiento existente requiere conciliación.');return {movementId:mid,duplicate:true}}
+  requireThat(principal?.role!=='Gerencia'||day===today,'Gerencia solo puede registrar movimientos de hoy.')
   openDay(closures,day)
   const [canonical,department]=configCategory(await config(tx),m.category,m.type,m.paymentMethod)
   await tx.commit([{table:M,row:slot(ledger,M),values:movementValues({mid,stamp,day,type:m.type,canonical,department,description,method:m.paymentMethod,amount:amount/100,principal,meta:{category:m.category}})}])
@@ -139,13 +142,13 @@ export async function cashAction(tx,request,principal,now=new Date()){
  }
  if(request.action==='cash.movement.annul'){
   const mid=str(request.movementId,200),reason=str(request.reason),found=unique(ledger,r=>r[0]===mid)
-  requireThat(found&&(principal?.role!=='Gerencia'||found.r[7]==='Efectivo'),'Movimiento no encontrado.')
+  requireThat(found&&(principal?.role!=='Gerencia'||found.r[2]===today),'Movimiento no encontrado en la fecha operativa.')
   const r=found.r;requireThat(!r[9]&&!r[10]&&!r[11]&&independent.includes(category(r))&&r[20]==='Manual','Anula desde el módulo de origen.')
   if(r[13]==='Cancelado')return {movementId:mid,duplicate:true}
   requireThat(r[13]==='Activo','Estado de movimiento inválido.');openDay(closures,r[2])
   await tx.commit([{table:M,row:rowIndex(ledger,M,found.i),values:{N:'Cancelado',Q:stamp,R:principal.id,S:stamp,T:reason}}]);return {movementId:mid,duplicate:false}
  }
- const day=serial(request.date);requireThat(day<=today,'Fecha futura no permitida.');const found=dayRow(closures,day),row=found?.r
+ const day=serial(request.date);requireThat(day<=today,'Fecha futura no permitida.');requireThat(principal?.role!=='Gerencia'||day===today,'Gerencia solo puede modificar la Caja de hoy.');const found=dayRow(closures,day),row=found?.r
  if(request.action==='cash.day.save'){
   requireThat(Object.hasOwn(request,'openingCash')||Object.hasOwn(request,'countedCash'),'No hay campos de caja.')
   openDay(closures,day)

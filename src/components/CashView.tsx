@@ -117,7 +117,8 @@ export function CashView({
   onPurchaseRequestsChange, onPurchaseRequestOpened, canWrite, readReady, readLoading, readError, onRetryRead, inventoryReady, onInventoryPurchase, onCreateCash, onPayReservation, onRefundReservation, onAnnulCash, onSaveCashDay, onCloseCashDay, onNotify,
 }: CashViewProps) {
   const today = operationalToday()
-  const [selectedDate, setSelectedDate] = useState(operationalToday)
+  const [chosenDate, setSelectedDate] = useState(operationalToday)
+  const selectedDate = role === 'Gerencia' ? today : chosenDate
   const [period, setPeriod] = useState('month')
   const [from, setFrom] = useState(today.slice(0,7)+'-01')
   const [to, setTo] = useState(today)
@@ -137,19 +138,19 @@ export function CashView({
   const canAccess = ['Dueño', 'Gerencia', 'Administración', 'Recepción'].includes(role)
   const canAnnul = ['Dueño', 'Gerencia', 'Administración'].includes(role)
   const cashOnly = role === 'Gerencia'
-  const visibleMovements = cashOnly ? movements.filter(item => item.paymentMethod === 'Efectivo') : movements
+  const summaryMovements = cashOnly ? movements.filter(item => item.paymentMethod === 'Efectivo') : movements
   const recordedDay = days.find(item => item.date === selectedDate)
   const day: CashDay = recordedDay ?? { date: selectedDate, openingCash: 0 }
   const isClosed = recordedDay?.closed === true
   const hasOpening = Boolean(recordedDay) && recordedDay?.openingKnown !== false
-  const dayMovements = visibleMovements.filter(item => item.date === selectedDate && item.status !== 'Anulado')
+  const dayMovements = movements.filter(item => item.date === selectedDate && item.status !== 'Anulado')
   const activeMovements = dayMovements.filter(item => item.status === 'Registrado')
   const weekStart = new Date(today+'T00:00:00Z')
   weekStart.setUTCDate(weekStart.getUTCDate() - (weekStart.getUTCDay()+6)%7)
-  const start = period === 'custom' ? from : period === 'today' ? today : period === 'week' ? weekStart.toISOString().slice(0,10) : period === 'year' ? today.slice(0,4)+'-01-01' : today.slice(0,7)+'-01'
-  const end = period === 'custom' ? to : today
+  const start = cashOnly ? today : period === 'custom' ? from : period === 'today' ? today : period === 'week' ? weekStart.toISOString().slice(0,10) : period === 'year' ? today.slice(0,4)+'-01-01' : today.slice(0,7)+'-01'
+  const end = !cashOnly && period === 'custom' ? to : today
   const validPeriod = Boolean(start && end && start <= end && end <= today)
-  const periodMovements = visibleMovements.filter(item => validPeriod && item.date >= start && item.date <= end)
+  const periodMovements = summaryMovements.filter(item => validPeriod && item.date >= start && item.date <= end)
   const periodActive = periodMovements.filter(item => item.status === 'Registrado')
   const summaryReady = readReady && validPeriod
   const entries = periodActive.filter(item => item.type === 'Entrada').reduce((sum, item) => sum + item.amount, 0)
@@ -167,7 +168,7 @@ export function CashView({
   // New movements are safely validated against current HMS_IW in the POST.
   // A failed initial GET must not disable the form; edits of existing
   // ledger/closure records still require a verified snapshot.
-  const validOperationalDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) && selectedDate <= today
+  const validOperationalDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) && selectedDate <= today && (!cashOnly || selectedDate === today)
   const allowNewMovement = canWrite && !isClosed && validOperationalDate
   const allowCashWrite = allowNewMovement && readReady && !readLoading
 
@@ -213,7 +214,7 @@ export function CashView({
     const query = search.trim().toLowerCase()
     const matchesSearch = !query || [item.id, item.description, item.area, item.category, item.reservationId, item.tourId, item.purchaseId, item.purchaseRequestId]
       .some(value => value?.toLowerCase().includes(query))
-    return matchesSearch && (typeFilter === 'Todos' || item.type === typeFilter) && (cashOnly || methodFilter === 'Todos' || item.paymentMethod === methodFilter)
+    return matchesSearch && (typeFilter === 'Todos' || item.type === typeFilter) && (methodFilter === 'Todos' || item.paymentMethod === methodFilter)
   }).sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`))
 
   if (!canAccess) return <section className="page"><div className="page-heading"><div><p className="eyebrow">CONTROL FINANCIERO</p><h1>Caja</h1><p>Registro operativo de entradas y salidas.</p></div></div><div className="access-note">Tu rol no tiene acceso al movimiento de dinero. Dueño, Gerencia, Administración y Recepción pueden usar este módulo.</div></section>
@@ -382,7 +383,7 @@ export function CashView({
   }
 
   const annul = async (movement: CashMovement, reason: string) => {
-    if (saving || !canAnnul || !allowCashWrite) return
+    if (saving || !canAnnul || !allowCashWrite || (cashOnly && movement.date !== today)) return
     const independent = !movement.reservationId && !movement.tourId && !movement.purchaseId &&
       !['Pago de reserva','Anticipo de reserva','Compra de inventario','Cobro de tour',
         'Pago a proveedor de tour','Comisión de tour a recepción'].includes(movement.category)
@@ -406,38 +407,38 @@ export function CashView({
 
   return <section className="page cash-page">
     <section className="page-heading cash-heading">
-      <div><p className="eyebrow">CONTROL FINANCIERO OPERATIVO</p><h1>Caja</h1><p>Todo movimiento real de dinero, con responsable y trazabilidad.</p></div>
+      <div><p className="eyebrow">CONTROL FINANCIERO OPERATIVO</p><h1>Caja</h1><p>{cashOnly ? 'Registro de movimientos de hoy y control de efectivo.' : 'Todo movimiento real de dinero, con responsable y trazabilidad.'}</p></div>
       <div className="cash-heading-actions">
-        <label><span>FECHA DE OPERACIÓN</span><input type="date" value={selectedDate} onChange={event => setSelectedDate(event.target.value)}/></label>
+        <label><span>FECHA DE OPERACIÓN</span><input type="date" value={selectedDate} max={today} disabled={cashOnly} onChange={event => setSelectedDate(event.target.value)}/></label>
         <button className="cash-add expense" disabled={!allowNewMovement || saving} onClick={() => openForm('Salida')}><Receipt size={15}/> Registrar gasto</button>
         <button className="cash-add income" disabled={!allowNewMovement || saving} onClick={() => openForm('Entrada')}><Plus size={15}/> Registrar entrada</button>
       </div>
     </section>
 
     {!readReady && <div className="cash-connection-notice" role="status"><div><b>{readLoading ? 'Consultando Caja…' : 'No se pudo actualizar Caja'}</b><span>{readLoading ? 'Puedes preparar un movimiento. Se validará contra HMS_IW antes de guardarlo.' : (readError || 'No hay una lectura confirmada de HMS_IW.') + ' Puedes registrar un movimiento; el servidor comprobará el día antes de guardarlo.'}</span></div>{!readLoading && <button type="button" onClick={onRetryRead}>Reintentar consulta</button>}</div>}
-    {isClosed && <div className="cash-connection-notice" role="status"><div><b>Día cerrado</b><span>Selecciona otra fecha abierta para registrar movimientos.</span></div></div>}
+    {isClosed && <div className="cash-connection-notice" role="status"><div><b>Día cerrado</b><span>{cashOnly ? 'El registro de hoy está cerrado.' : 'Selecciona otra fecha abierta para registrar movimientos.'}</span></div></div>}
     {!validOperationalDate && <div className="cash-connection-notice" role="status">Selecciona una fecha válida que no sea futura.</div>}
     <section className="panel cash-ledger" style={{marginBottom:16,padding:16}}>
-      <header style={{padding:0,flexWrap:'wrap',gap:12}}><div><span>ACUMULADO · MXN</span><h2>{cashOnly ? 'Resumen de efectivo' : 'Resumen financiero'}</h2></div><select aria-label="Periodo del resumen" value={period} onChange={e=>setPeriod(e.target.value)}><option value="today">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select></header>
-      {period==='custom' && <div className="cash-toolbar" style={{display:'flex',flexWrap:'wrap'}}><label>Desde <input type="date" max={today} value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Hasta <input type="date" max={today} value={to} onChange={e=>setTo(e.target.value)}/></label></div>}
-      <p style={{fontSize:12}}>{validPeriod ? longDate(start)+' — '+longDate(end) : 'Selecciona un rango válido.'}</p>
+      <header style={{padding:0,flexWrap:'wrap',gap:12}}><div><span>{cashOnly ? 'HOY · MXN' : 'ACUMULADO · MXN'}</span><h2>{cashOnly ? 'Resumen de efectivo' : 'Resumen financiero'}</h2></div>{!cashOnly && <select aria-label="Periodo del resumen" value={period} onChange={e=>setPeriod(e.target.value)}><option value="today">Hoy</option><option value="week">Esta semana</option><option value="month">Este mes</option><option value="year">Este año</option><option value="custom">Personalizado</option></select>}</header>
+      {!cashOnly && period==='custom' && <div className="cash-toolbar" style={{display:'flex',flexWrap:'wrap'}}><label>Desde <input type="date" max={today} value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Hasta <input type="date" max={today} value={to} onChange={e=>setTo(e.target.value)}/></label></div>}
+      <p style={{fontSize:12}}>{validPeriod ? (cashOnly ? longDate(today) : longDate(start)+' — '+longDate(end)) : 'Selecciona un rango válido.'}</p>
       <section className="cash-summary" style={{gridTemplateColumns:'repeat(3,minmax(0,1fr))'}}>
-        <article><span>Entradas</span><strong className="positive">{summaryReady ? money(entries) : '—'}</strong></article>
-        <article><span>Gastos</span><strong className="negative">{summaryReady ? money(exits) : '—'}</strong></article>
-        <article><span>Flujo neto</span><strong className={entries-exits>=0?'positive':'negative'}>{summaryReady ? money(entries-exits) : '—'}</strong></article>
+        <article><span>{cashOnly ? 'Entradas en efectivo' : 'Entradas'}</span><strong className="positive">{summaryReady ? money(entries) : '—'}</strong></article>
+        <article><span>{cashOnly ? 'Gastos en efectivo' : 'Gastos'}</span><strong className="negative">{summaryReady ? money(exits) : '—'}</strong></article>
+        {cashOnly ? <article><span>Efectivo esperado</span><strong className={expectedCash !== null && expectedCash < 0 ? 'negative' : 'positive'}>{summaryReady && expectedCash !== null ? money(expectedCash) : '—'}</strong>{!hasOpening && <small>Registra el fondo inicial</small>}</article> : <article><span>Flujo neto</span><strong className={entries-exits>=0?'positive':'negative'}>{summaryReady ? money(entries-exits) : '—'}</strong></article>}
       </section>
       {!cashOnly && <div className="table-scroll"><table className="cash-table" style={{minWidth:0,width:'100%'}}><thead><tr><th>Método</th><th>Entradas</th><th>Gastos</th><th>Neto</th></tr></thead><tbody>{methodTotals.map(m=><tr key={m.method}><td>{m.method}</td><td className="positive">{summaryReady?money(m.entries):'—'}</td><td className="negative">{summaryReady?money(m.exits):'—'}</td><td>{summaryReady?money(m.entries-m.exits):'—'}</td></tr>)}</tbody></table></div>}
       {(unverifiedMovements.length>0||unknownMethods.length>0)&&<p role="status">{unverifiedMovements.length} movimientos con estado por revisar (excluidos) · {unknownMethods.length} sin método identificado.</p>}
-      <details style={{marginTop:16}}><summary style={{cursor:'pointer',fontWeight:600}}>Gastos por categoría</summary>{summaryReady ? expensesByCategory.length ? expensesByCategory.map(([category,amount])=><div key={category} style={{display:'grid',gridTemplateColumns:'minmax(90px,1fr) 2fr auto',alignItems:'center',gap:10,marginTop:10}}><span>{category}</span><div style={{background:'#e8e0d4',height:8,borderRadius:4}}><div style={{background:'#758365',height:8,borderRadius:4,width:(exits>0?amount/exits*100:0)+'%'}}/></div><b>{money(amount)}</b></div>) : <p>Sin gastos registrados.</p> : <p>Sin lectura confirmada.</p>}</details>
+      {!cashOnly && <details style={{marginTop:16}}><summary style={{cursor:'pointer',fontWeight:600}}>Gastos por categoría</summary>{summaryReady ? expensesByCategory.length ? expensesByCategory.map(([category,amount])=><div key={category} style={{display:'grid',gridTemplateColumns:'minmax(90px,1fr) 2fr auto',alignItems:'center',gap:10,marginTop:10}}><span>{category}</span><div style={{background:'#e8e0d4',height:8,borderRadius:4}}><div style={{background:'#758365',height:8,borderRadius:4,width:(exits>0?amount/exits*100:0)+'%'}}/></div><b>{money(amount)}</b></div>) : <p>Sin gastos registrados.</p> : <p>Sin lectura confirmada.</p>}</details>}
     </section>
 
     <section className="cash-layout">
       <section className="panel cash-ledger">
-        <header><div><span>{cashOnly ? 'MOVIMIENTOS EN EFECTIVO' : 'MOVIMIENTOS DEL DÍA'}</span><h2>{longDate(selectedDate)}</h2></div><b>{filtered.length} registros</b></header>
+        <header><div><span>MOVIMIENTOS DEL DÍA</span><h2>{longDate(selectedDate)}</h2></div><b>{filtered.length} registros</b></header>
         <div className="cash-toolbar">
           <label className="cash-search"><Search size={14}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar concepto, ID o reserva"/></label>
           <select value={typeFilter} onChange={event => setTypeFilter(event.target.value as typeof typeFilter)}><option>Todos</option><option>Entrada</option><option>Salida</option></select>
-          {!cashOnly && <select value={methodFilter} onChange={event => setMethodFilter(event.target.value as typeof methodFilter)}><option>Todos</option>{methods.map(item => <option key={item}>{item}</option>)}<option>Sin registro</option></select>}
+          <select value={methodFilter} onChange={event => setMethodFilter(event.target.value as typeof methodFilter)}><option>Todos</option>{methods.map(item => <option key={item}>{item}</option>)}<option>Sin registro</option></select>
         </div>
         <div className="table-scroll"><table className="cash-table"><thead><tr><th>Hora / ID</th><th>Concepto / categoría</th><th>Método</th><th>Entrada</th><th>Salida</th><th>Responsable</th><th></th></tr></thead><tbody>
           {filtered.map(item => <tr key={item.id} className={item.status === 'Anulado' ? 'annulled' : ''} onClick={() => setSelectedMovement(item)}>
@@ -464,7 +465,7 @@ export function CashView({
     </section>
 
     {draft && <MovementDialog draft={draft} reservations={pendingReservations} refundableReservations={refundableReservations} inventory={inventory} error={formError} saving={saving} canWrite={allowNewMovement} inventoryReady={inventoryReady} onChange={setDraft} onSwitchType={switchDraftType} onClose={() => {if (!saving) {setDraft(null);retry.current=null}}} onSave={() => void saveMovement()}/>}
-    {selectedMovement && (!cashOnly || selectedMovement.paymentMethod === 'Efectivo') && <MovementDetail movement={selectedMovement} canAnnul={canAnnul && allowCashWrite && !saving} onClose={() => setSelectedMovement(null)} onAnnul={reason => void annul(selectedMovement,reason)}/>}
+    {selectedMovement && (!cashOnly || selectedMovement.date === today) && <MovementDetail movement={selectedMovement} canAnnul={canAnnul && allowCashWrite && !saving} onClose={() => setSelectedMovement(null)} onAnnul={reason => void annul(selectedMovement,reason)}/>}
   </section>
 }
 
