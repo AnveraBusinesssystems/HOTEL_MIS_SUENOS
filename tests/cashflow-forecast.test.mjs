@@ -36,14 +36,14 @@ test('forecasts only future arrivals, includes full stay on arrival, spans year,
  booking({id:'c',status:'cancelled'}),booking({id:'n',status:'no_show'}),booking({id:'old',arrival:'2026-12-20'}),booking({id:'unknown',paid:'',balance:''}),booking({id:'dup'}),booking({id:'dup'}),booking({id:'last',arrival:'2027-02-18',departure:'2027-02-19',base:1000}),booking({id:'outside',arrival:'2027-02-19',departure:'2027-02-20'})]
  const f=makeForecast(rows,[ledgerHeader],[planHeader],now)
  assert.equal(f.future.length,60);assert.equal(f.future[0].date,'2026-12-21');assert.equal(f.future.at(-1).date,'2027-02-18')
- assert.equal(f.future[0].receipts,12000);assert.equal(f.future[0].excluded,3);assert.equal(f.future.find(d=>d.date==='2027-01-02').receipts,8000)
- assert.equal(f.future.at(-1).receipts,1000)
- assert.equal(f.future.reduce((n,d)=>n+d.receipts,0),21000)
+ assert.equal(f.future[1].receipts,12000);assert.equal(f.future[0].excluded,3);assert.equal(f.future.find(d=>d.date==='2027-01-04').receipts,8000)
+ assert.equal(f.future.at(-1).receipts,0)
+ assert.equal(f.future.reduce((n,d)=>n+d.receipts,0),20000)
  assert.equal(f.overdueReceivables,1)
 })
 test('Caja includes active historical cash only; no opening balances or canceled movements',()=>{
  const f=makeForecast([headers],[ledgerHeader,movement('a','2026-12-20','Entrada',500),movement('b','2026-12-21','Salida',100),movement('c','2026-12-21','Entrada',900,'Cancelado'),movement('d','2026-12-21','Entrada',300,'Por revisar'),movement('e','2026-12-22','Entrada',700)],[planHeader,plan('2026-12-22',200,'Test')],now)
- assert.equal(f.actual.length,30);assert.equal(f.actual.at(-2).income,500);assert.equal(f.actual.at(-1).expense,100);assert.equal(f.actual.at(-1).income,0);assert.equal(f.unverifiedMovements,1)
+ assert.equal(f.actual.length,30);assert.equal(f.actual.at(-1).income,500);assert.equal(f.actual.at(-1).expense,100);assert.equal(f.pendingSettlement,0);assert.equal(f.unverifiedMovements,1)
  assert.equal(f.plans[0].amount,200)
  assert.equal(operationalToday(new Date('2026-12-22T02:00:00Z')),'2026-12-21')
 })
@@ -67,10 +67,10 @@ test('create, update and remove only touch three allowed cells; stale edits and 
  await assert.rejects(forecastAction(tx,{action:'cashflow.forecast.create',expense:{...expense,amount:-1}}),/monto positivo/)
  await forecastAction(tx,{action:'cashflow.forecast.remove',row:2,expected})
  const clear=patches.pop()
- assert.deepEqual(clear,{table:'CASHFLOW_PRONOSTICO',row:2,values:{A:null,B:null,C:null}})
- const meta=[{properties:{title:clear.table,sheetId:1,gridProperties:{rowCount:1000,columnCount:3}}}]
- assert.deepEqual(buildHmsUpdates(meta,[clear])[0].updateCells.rows,[{values:[{},{},{}]}])
- assert.throws(()=>buildHmsUpdates(meta,[{...clear,values:{D:1}}]),/sheet_protected_column/)
+ assert.deepEqual(clear,{table:'CASHFLOW_PRONOSTICO',row:2,values:{A:null,B:null,C:null,D:null}})
+ const meta=[{properties:{title:clear.table,sheetId:1,gridProperties:{rowCount:1000,columnCount:4}}}]
+ assert.deepEqual(buildHmsUpdates(meta,[clear])[0].updateCells.rows,[{values:[{},{},{},{}]}])
+ assert.throws(()=>buildHmsUpdates(meta,[{...clear,values:{E:1}}]),/sheet_protected_column/)
  assert.equal(patches.length,0)
 })
 test('client accumulation honors 30/60 days, anchors actual cash and counts today only once',async()=>{
@@ -79,11 +79,11 @@ test('client accumulation honors 30/60 days, anchors actual cash and counts toda
  const {calculateForecast}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
  const f=makeForecast([headers,booking(),booking({id:'after30',arrival:'2027-02-01',departure:'2027-02-03',base:4000})],[ledgerHeader,movement('one','2026-12-21','Entrada',3000),movement('two','2026-12-20','Salida',1000)],[planHeader,plan('2026-12-20',250,'Late'),plan('2026-12-21',500,'Today'),plan('2027-02-01',900,'Later')],now)
  const a=calculateForecast(f,30,10000),b=calculateForecast(f,60,10000)
- assert.equal(a.todayBalance,10000);assert.equal(a.realIncome,3000);assert.equal(a.realExpense,1000)
- assert.equal(a.chart[29].actual,10000);assert.equal(a.chart[29].forecast,10000);assert.equal(a.chart[30].forecast,21250)
- assert.equal(a.endBalance,21250);assert.equal(b.endBalance,24350);assert.equal(a.overdue,1)
- assert.equal(calculateForecast(f,30,null).todayBalance,2000)
- assert.equal(calculateForecast(f,30,0).endBalance,11250)
+ assert.equal(a.todayBalance,10000);assert.equal(a.realIncome,0);assert.equal(a.realExpense,1000)
+ assert.equal(a.chart[29].actual,10000);assert.equal(a.chart[29].forecast,10000);assert.equal(a.chart[30].forecast,9500)
+ assert.equal(a.endBalance,24500);assert.equal(b.endBalance,27600);assert.equal(a.overdue,1)
+ assert.equal(calculateForecast(f,30,null).todayBalance,-1000)
+ assert.equal(calculateForecast(f,30,0).endBalance,14500)
 })
 function response(){return {statusCode:0,payload:null,setHeader(){},status(n){this.statusCode=n;return this},json(value){this.payload=value;return this}}}
 test('API rejects anonymous and cross-origin mutation requests and stages only permitted actions',async()=>{
@@ -110,7 +110,7 @@ test('authenticated GET traverses real endpoint, Sheets batch read, schema and r
   const r=response()
   await handler({method:'GET',headers:{cookie:sessionCookie().split(';')[0],'x-vercel-oidc-token':'stub'}},r)
   assert.equal(r.statusCode,200);assert.equal(r.payload.data.future.length,60)
-  assert.deepEqual(new URL(calls[2].url).searchParams.getAll('ranges'),['RESERVAS!A1:AB','MOVIMIENTOS_CAJA!A5:U','CASHFLOW_PRONOSTICO!A1:C'])
+  assert.deepEqual(new URL(calls[2].url).searchParams.getAll('ranges'),['RESERVAS!A1:AB','MOVIMIENTOS_CAJA!A5:U','CASHFLOW_PRONOSTICO!A1:D'])
   assert.deepEqual(JSON.parse(calls[1].options.body).scope,['https://www.googleapis.com/auth/spreadsheets.readonly'])
  }finally{globalThis.fetch=originalFetch;for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k]}}
 })
@@ -127,7 +127,7 @@ test('authenticated POST uses Sheets write scope and atomic forecast-only patch'
    else if(u.hostname==='iamcredentials.googleapis.com'){scope=JSON.parse(options.body).scope;data={accessToken:'stub-access'}}
    else if(u.pathname.endsWith(':batchUpdate'))batches.push(JSON.parse(options.body).requests)
    else if(u.pathname.endsWith('/values:batchGet'))data={valueRanges:u.searchParams.getAll('ranges').map(()=>({values:[planHeader]}))}
-   else data={sheets:[{properties:{title:'HMS_SYNC_STATE',sheetId:99,gridProperties:{rowCount:10,columnCount:2}}},{properties:{title:'CASHFLOW_PRONOSTICO',sheetId:100,gridProperties:{rowCount:1000,columnCount:3}}}]}
+   else data={sheets:[{properties:{title:'HMS_SYNC_STATE',sheetId:99,gridProperties:{rowCount:10,columnCount:2}}},{properties:{title:'CASHFLOW_PRONOSTICO',sheetId:100,gridProperties:{rowCount:1000,columnCount:4}}}]}
    return {ok:true,json:async()=>data}
   }
   const r=response()

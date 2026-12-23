@@ -18,6 +18,7 @@ const serial=s=>{
 }
 const cents=v=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=1e10&&Math.abs(v*100-Math.round(v*100))<.0001?Math.round(v*100):null
 const concept=v=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=250?v.trim():null
+export function settlementDate(n){const weekday=new Date(EPOCH+n*DAY).getUTCDay();return n+(weekday===5?3:weekday===6?2:1)}
 const dateRange=(start,length)=>Array.from({length},(_,i)=>toDate(start+i))
 export function operationalToday(now=new Date()){
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Cancun',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]))
@@ -26,7 +27,7 @@ export function operationalToday(now=new Date()){
 
 function parsePlan(r,row){
  const date=toDate(r[0]),amount=cents(r[1]),description=concept(r[2])
- return date&&serial(date)!==null&&Number.isInteger(r[0])&&amount!==null&&description!==null?{row,date,amount:amount/100,concept:description}:null
+ return date&&serial(date)!==null&&Number.isInteger(r[0])&&amount!==null&&description!==null?{row,date,amount:amount/100,concept:description,...(r[3]==="Pagado"?{paid:true}:{})}:null
 }
 export function readPlans(rows){
  validateHeader(P,rows[0])
@@ -63,18 +64,23 @@ export function makeForecast(reservations,ledger,planRows,now=new Date()){
   }
   const pending=actualState&&keys.get(String(r[0]))===1&&departure>arrival&&typeof r[8]==='number'&&r[8]>0?reservationForecastCollection(r.slice(6,28)):null
   if(pending===null){future[i].excluded++;continue}
-  future[i].receipts+=Math.round(pending*100)
+  {const j=settlementDate(start+i)-start;if(j<60)future[j].receipts+=Math.round(pending*100)}
  }
  const {cashMovements}=makeCash(ledger,[HMS_TABLES.CIERRES_CAJA.headers],now)
- let unverifiedMovements=0
+ let unverifiedMovements=0,pendingSettlement=0
  for(const m of cashMovements){
   const i=(serial(m.date)??-1)-(start-29)
-  if(i<0||i>=actual.length)continue
-  if(m.status!=='Registrado'){if(m.status!=='Anulado')unverifiedMovements++;continue}
-  actual[i][m.type==='Entrada'?'income':'expense']+=Math.round(m.amount*100)
+  if(i>=actual.length)continue
+  if(m.status!=='Registrado'){if(i>=0&&m.status!=='Anulado')unverifiedMovements++;continue}
+  const amount=Math.round(m.amount*100)
+  if(m.type==='Entrada'){
+   const j=settlementDate(serial(m.date))-start
+   if(j>0&&j<60){future[j].receipts+=amount;pendingSettlement+=amount}
+   else if(j<=0&&j>=-29)actual[j+29].income+=amount
+  }else if(i>=0)actual[i].expense+=amount
  }
  const {plans,invalid}=readPlans(planRows)
- return {today,actual:actual.map(d=>({...d,income:d.income/100,expense:d.expense/100})),future:future.map(d=>({...d,receipts:d.receipts/100})),plans,invalidPlans:invalid,undatedReservations,overdueReceivables,unverifiedMovements,generatedAt:now.toISOString()}
+ return {today,pendingSettlement:pendingSettlement/100,actual:actual.map(d=>({...d,income:d.income/100,expense:d.expense/100})),future:future.map(d=>({...d,receipts:d.receipts/100})),plans,invalidPlans:invalid,undatedReservations,overdueReceivables,unverifiedMovements,generatedAt:now.toISOString()}
 }
 export async function readForecast(req){
  const [reservations,ledger,plans]=await readSheets(req,[tableRange(R,'AB'),tableRange(M),tableRange(P)])
@@ -86,7 +92,7 @@ function validateExpense(value){
  if(date===null||amount===null||!description)fail('Indica una fecha válida, un monto positivo de hasta dos decimales y un concepto.')
  return {date:toDate(date),amount:amount/100,concept:description}
 }
-const same=(a,b)=>a&&b&&a.date===b.date&&a.amount===b.amount&&a.concept===b.concept
+const same=(a,b)=>a&&b&&a.date===b.date&&a.amount===b.amount&&a.concept===b.concept&&Boolean(a.paid)===Boolean(b.paid)
 export async function forecastAction(tx,request){
  const rows=await tx.readTable(P)
  const {plans}=readPlans(rows)
@@ -104,15 +110,15 @@ export async function forecastAction(tx,request){
  if(!['cashflow.forecast.update','cashflow.forecast.remove'].includes(action))fail('Acción no permitida.')
  const row=request.row
  if(!Number.isInteger(row)||row<2||row>1000)fail('Fila inválida.')
- const expected=validateExpense(request.expected)
+ const expected={...validateExpense(request.expected),paid:request.expected?.paid===true}
  const current=plans.find(p=>p.row===row)
  if(!same(current,expected))fail('El gasto cambió o ya no existe. Actualiza la lista antes de continuar.')
  if(action==='cashflow.forecast.remove'){
-  await tx.commit([{table:P,row,values:{A:null,B:null,C:null}}])
+  await tx.commit([{table:P,row,values:{A:null,B:null,C:null,D:null}}])
   return {row,removed:true}
  }
- const expense=validateExpense(request.expense)
+ const expense={...validateExpense(request.expense),paid:request.expense?.paid===true}
  if(plans.some(p=>p.row!==row&&same(p,expense)))fail('Ya existe un gasto con esa fecha, monto y concepto.')
- if(!same(current,expense))await tx.commit([{table:P,row,values:{A:serial(expense.date),B:expense.amount,C:expense.concept}}])
+ if(!same(current,expense))await tx.commit([{table:P,row,values:{A:serial(expense.date),B:expense.amount,C:expense.concept,D:expense.paid?"Pagado":null}}])
  return {row,...expense}
 }

@@ -1,7 +1,8 @@
-export type Expense = { date:string; amount:number; concept:string }
+export type Expense = { date:string; amount:number; concept:string; paid?:boolean }
 export type PlannedExpense = Expense & {row:number}
 export type ForecastSnapshot = {
  today:string
+ pendingSettlement?:number
  actual:{date:string;income:number;expense:number}[]
  future:{date:string;receipts:number;excluded:number}[]
  plans:PlannedExpense[]
@@ -17,7 +18,8 @@ const cents=(n:number)=>Math.round(n*100)
 export function calculateForecast(snapshot:ForecastSnapshot,horizon:Horizon,currentBalance:number|null){
  const days=snapshot.future.slice(0,horizon)
  const end=days.at(-1)?.date??snapshot.today
- const planned=snapshot.plans.filter(p=>p.date<=end)
+ const overduePlans=snapshot.plans.filter(p=>!p.paid&&p.date<snapshot.today)
+ const planned=snapshot.plans.filter(p=>!p.paid&&p.date>=snapshot.today&&p.date<=end)
  const expensesByDate=new Map<string,number>()
  for(const p of planned){
   // A still-listed past expense is outstanding, not a historical transaction.
@@ -45,5 +47,5 @@ export function calculateForecast(snapshot:ForecastSnapshot,horizon:Horizon,curr
  })]
  return {chart,todayBalance,endBalance:running/100,realIncome:realIncome/100,realExpense:realExpense/100,
   receipts:days.reduce((s,d)=>s+cents(d.receipts),0)/100,expenses:[...expensesByDate.values()].reduce((a,b)=>a+b,0)/100,
-  excluded:days.reduce((s,d)=>s+d.excluded,0),overdue:planned.filter(p=>p.date<snapshot.today).length,end}
+  excluded:days.reduce((s,d)=>s+d.excluded,0),overdue:overduePlans.length,overdueAmount:overduePlans.reduce((s,p)=>s+cents(p.amount),0)/100,end}
 }

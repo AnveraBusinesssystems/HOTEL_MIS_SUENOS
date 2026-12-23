@@ -79,7 +79,7 @@ export function CashflowForecastView({onBack,onActual}:Props){
  function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault()
   if(!canSubmit)return
-  const expense:Expense={date:draft.date,amount:Number(draft.amount),concept:draft.concept.trim()}
+  const expense:Expense={date:draft.date,amount:Number(draft.amount),concept:draft.concept.trim(),paid:editing?.paid??false}
   if(editing)void mutate('cashflow.forecast.update',{row:editing.row,expected:editing,expense},'Gasto actualizado.',true)
   else void mutate('cashflow.forecast.create',{expense},'Gasto programado.',true)
  }
@@ -102,10 +102,15 @@ export function CashflowForecastView({onBack,onActual}:Props){
    <div className="forecast-balance-entry"><div><label htmlFor="forecast-balance">Saldo disponible hoy (opcional)</label><p>Introduce el efectivo y saldo bancario disponibles ahora para calcular cuánto dinero tendrás. Sin este dato, la gráfica muestra solo el flujo neto registrado y proyectado desde hace 30 días.</p></div><div className="forecast-input-wrap"><span>MXN</span><input id="forecast-balance" type="number" step="0.01" placeholder="Saldo real" value={balance} onChange={e=>setBalance(e.target.value)} aria-invalid={!validBalance}/></div></div>
    {!validBalance&&<p className="forecast-warning" role="alert">Saldo inválido. Introduce una cantidad de hasta dos decimales.</p>}
    <div className="cashflow-kpis forecast-kpis">
-    <article><span>{numericBalance!==null&&validBalance?'Saldo disponible hoy':'Neto registrado · 30 días'}</span><strong>{mx(result.todayBalance)}</strong><small>{numericBalance!==null&&validBalance?'Saldo indicado por ti':'Entradas menos gastos en Caja'}</small></article>
-    <article><span>Entradas futuras netas</span><strong>{mx(result.receipts)}</strong><small>Reservas pendientes de cobro</small></article>
+    <article><span>{numericBalance!==null&&validBalance?'Saldo disponible hoy':'Neto registrado · 30 días'}</span><strong>{mx(result.todayBalance)}</strong><small>{numericBalance!==null&&validBalance?'Saldo indicado por ti':'Entradas liquidadas menos gastos en Caja'}</small></article>
+    <article><span>Entradas futuras netas</span><strong>{mx(result.receipts)}</strong><small>Reservas y cobros por liquidar</small></article>
     <article><span>Gastos programados</span><strong>{mx(result.expenses)}</strong><small>Hasta {dateLabel(result.end)}</small></article>
     <article className="cashflow-net"><span>{labelMode} al final</span><strong className={result.endBalance<0?'forecast-negative':''}>{mx(result.endBalance)}</strong><small>{dateLabel(result.end)}</small></article>
+   </div>
+   <div className="cashflow-kpis forecast-kpis">
+    <article><span>Pendiente de liquidación</span><strong>{mx(snapshot.pendingSettlement??0)}</strong><small>Cobrado, aún no disponible</small></article>
+    <article><span>Gastos vencidos</span><strong>{mx(result.overdueAmount)}</strong><small>{result.overdue} pagos pendientes</small></article>
+    <article><span>Disponible si pagas vencidos</span><strong>{mx(result.endBalance-result.overdueAmount)}</strong><small>Al final del periodo</small></article>
    </div>
    <article className="panel forecast-expenses">
     <header><div><h2>Gastos programados</h2><p className="forecast-panel-description">Agrega los pagos que aún no realizas. No afectan Caja hasta que los registres allí.</p></div></header>
@@ -117,10 +122,10 @@ export function CashflowForecastView({onBack,onActual}:Props){
      {editing&&<button type="button" className="forecast-secondary" disabled={saving} onClick={cancelEdit}>Cancelar</button>}
     </form>
     {snapshot.plans.length===0?<p className="forecast-empty">No hay gastos programados.</p>:<div className="table-scroll"><table className="forecast-table"><thead><tr><th>Fecha</th><th>Concepto</th><th>Monto</th><th>Acciones</th></tr></thead><tbody>{snapshot.plans.map(p=><tr key={p.row}>
-     <td>{dateLabel(p.date)}{p.date<snapshot.today&&<small className="forecast-negative">Vencido · previsto hoy</small>}{p.date>result.end&&<small>Fuera del periodo</small>}</td><td>{p.concept}</td><td>{mx(p.amount)}</td>
-     <td>{removing===p.row?<div className="forecast-row-actions"><button type="button" className="forecast-secondary forecast-negative" disabled={disabled} onClick={()=>void mutate('cashflow.forecast.remove',{row:p.row,expected:p},'Gasto retirado del pronóstico.',editing?.row===p.row)}>Confirmar</button><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>setRemoving(null)}>Cancelar</button></div>:<div className="forecast-row-actions"><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>edit(p)}>Editar</button><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>setRemoving(p.row)}>Quitar</button></div>}</td>
+     <td>{dateLabel(p.date)}{p.paid?<small>Pagado</small>:p.date<snapshot.today?<small className="forecast-negative">Vencido</small>:<small>{p.date>result.end?"Fuera del periodo":"Programado"}</small>}</td><td>{p.concept}</td><td>{mx(p.amount)}</td>
+     <td>{removing===p.row?<div className="forecast-row-actions"><button type="button" className="forecast-secondary forecast-negative" disabled={disabled} onClick={()=>void mutate('cashflow.forecast.remove',{row:p.row,expected:p},'Gasto retirado del pronóstico.',editing?.row===p.row)}>Confirmar</button><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>setRemoving(null)}>Cancelar</button></div>:<div className="forecast-row-actions"><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>edit(p)}>{!p.paid&&p.date<snapshot.today?"Reprogramar":"Editar"}</button><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>void mutate("cashflow.forecast.update",{row:p.row,expected:p,expense:{...p,paid:!p.paid}},p.paid?"Gasto reabierto.":"Gasto marcado como pagado.",editing?.row===p.row)}>{p.paid?"Reabrir":"Marcar pagado"}</button><button type="button" className="forecast-secondary" disabled={disabled} onClick={()=>setRemoving(p.row)}>Quitar</button></div>}</td>
     </tr>)}</tbody></table></div>}
-    <p className="forecast-footnote">Cuando pagues un gasto, regístralo en Caja y quítalo de esta lista para que no se descuente dos veces. Los gastos vencidos que sigan aquí se incluyen hoy.</p>
+    <p className="forecast-footnote">Registra el pago en Caja y marca el gasto como pagado. Los vencidos permanecen como recordatorio y no se descuentan del pronóstico.</p>
     {snapshot.invalidPlans>0&&<p className="forecast-warning" role="alert">{snapshot.invalidPlans} filas de CASHFLOW_PRONOSTICO no son válidas y no se incluyen. Revísalas en HMS_IW.</p>}
    </article>
    <article className="panel forecast-chart">
@@ -145,7 +150,7 @@ export function CashflowForecastView({onBack,onActual}:Props){
       </LineChart>
      </ResponsiveContainer>
     </div>
-    <p className="forecast-footnote">Las entradas estimadas se asignan al día de llegada, descontando retenciones/comisiones automáticas y pagos registrados. Programa por separado las comisiones e impuestos que aún debas pagar; no son depósitos bancarios confirmados.</p>
+    <p className="forecast-footnote">Los cobros de lunes a jueves se liquidan al día siguiente; los de viernes a domingo, el lunes. Todos los métodos siguen la misma regla, sin festivos. Los gastos reales se descuentan el día registrado. Programa por separado las comisiones e impuestos que aún debas pagar; no son depósitos bancarios confirmados.</p>
     {(result.excluded>0||snapshot.overdueReceivables>0||snapshot.undatedReservations>0||snapshot.unverifiedMovements>0)&&<p className="forecast-warning">{result.excluded>0&&`${result.excluded} reservas del periodo requieren conciliación y no se incluyen. `}{snapshot.overdueReceivables>0&&`${snapshot.overdueReceivables} reservas de llegadas anteriores tienen cobros estimados pendientes sin fecha futura confirmada. `}{snapshot.undatedReservations>0&&`${snapshot.undatedReservations} reservas sin fecha válida. `}{snapshot.unverifiedMovements>0&&`${snapshot.unverifiedMovements} movimientos de Caja sin estado confirmado excluidos.`}</p>}
    </article>
   </>}
