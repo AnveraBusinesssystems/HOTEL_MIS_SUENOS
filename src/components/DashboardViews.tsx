@@ -73,7 +73,6 @@ export function SummaryView({ data, role, onOpenRms, onOpenCashflow }: SummaryPr
 
     <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)} onRevenueClick={role === 'Dueño' && onOpenCashflow ? () => onOpenCashflow(current.key) : undefined}/>
 
-    {financialAccess && <p className="data-state">Gastos registrados en Caja, todos los métodos. Excluye anulaciones, retiros y reembolsos. El resultado es parcial: no incluye gastos pendientes ni ajustes de impuestos y comisiones no registrados.</p>}
     <section className="decision-panel">
       <header><div><span>DECISIONES PRIORITARIAS</span><h2>Oportunidades con mayor impacto</h2></div><button onClick={() => onOpenRms()}>Abrir centro RMS <ArrowRight size={14}/></button></header>
       <div className="decision-grid">{data.alerts.slice(0, 3).map(alert => <button className="decision-card" key={alert.id} onClick={() => onOpenRms(alert.recommendationId)}>
