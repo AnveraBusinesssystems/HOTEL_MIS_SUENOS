@@ -164,7 +164,7 @@ export interface Reservation {
 }
 
 export type OccupancyStatus = 'Libre' | 'Ocupada' | 'Salida prevista' | 'Bloqueada'
-export type CleaningStatus = 'Limpia' | 'Sucia' | 'En limpieza' | 'Por revisar'
+export type CleaningStatus = 'Limpia' | 'Sucia' | 'Requiere limpieza'
 export type RoomAccessStatus = 'Normal' | 'No molestar' | 'Limpieza solicitada' | 'Acceso autorizado' | 'Intentar más tarde'
 export type OperationTaskStatus = 'Pendiente' | 'En proceso' | 'Pausada' | 'Terminada'
 export type OperationTaskType = 'Limpieza de salida' | 'Limpieza de estancia' | 'Limpieza general' | 'Reposición' | 'Revisión' | 'Mantenimiento'
@@ -177,6 +177,7 @@ export interface RoomIssue {
   reportedAt: string
   reportedBy: string
   taskId?: string
+  note?: string
 }
 
 export interface RoomState {

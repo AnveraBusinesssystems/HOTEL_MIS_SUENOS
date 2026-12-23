@@ -8,6 +8,8 @@ import type {
 } from '../types'
 import { longDate, money, number, percent, shortDate } from '../utils'
 import { ToursView } from './ToursView'
+import type { OperationEvent } from '../services/operationService'
+import './RoomBoard.css'
 
 const hotelDate = () => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
@@ -15,9 +17,7 @@ const hotelDate = () => {
   return `${value('year')}-${value('month')}-${value('day')}`
 }
 const hotelTime = () => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Cancun', hour: '2-digit', minute: '2-digit' }).format(new Date())
-const TODAY = hotelDate()
-const completedNow = () => `${TODAY} · ${hotelTime()}`
-const completionTime = (value?: string) => value?.includes(' · ') ? value.split(' · ')[1] : value
+// Each render uses Holbox's current date, including after midnight.
 
 type OperationTab = 'Hoy' | 'Habitaciones' | 'Limpieza' | 'Tours' | 'Cierre diario'
 type CleaningQueue = 'Salidas' | 'Limpieza' | 'Check'
@@ -57,7 +57,7 @@ type Props = {
   onRoomsChange: (updater: (rows: RoomState[]) => RoomState[]) => void
   onTasksChange: (updater: (rows: OperationTask[]) => OperationTask[]) => void
   onDaysChange: (updater: (rows: OperationDay[]) => OperationDay[]) => void
-  onOperationEvent: (event: { roomNumber: string; actionType: 'Limpieza solicitada' | 'Marcar sucia' | 'Inició limpieza' | 'Terminó limpieza' | 'Check confirmado' | 'Habitación aprobada' | 'Incidencia reportada' | 'Incidencia resuelta'; worker: string; work?: string; note?: string; eventId: string }) => Promise<boolean>
+  onOperationEvent: (event: OperationEvent) => Promise<boolean>
   onToursChange: (updater: (rows: TourBooking[]) => TourBooking[]) => void
   onTourPayment: (tourId: string, kind: 'Cobro huésped' | 'Pago proveedor' | 'Pago recepción' | 'Pago hotel', amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', eventId: string) => Promise<boolean>
   onTourStatus: (tourId: string, status: TourBooking['status']) => Promise<boolean>
@@ -69,33 +69,20 @@ const occupiedOn = (reservation: Reservation, date: string) => !['Cancelada', 'N
 const hasPendingIssue = (room: RoomState) => room.issues?.some(issue => issue.status === 'Pendiente') ?? false
 const roomIsReady = (room?: RoomState) => !!room && room.occupancy === 'Libre' && room.cleaning === 'Limpia' && !hasPendingIssue(room)
 const readyLabel = (room: RoomState) => room.occupancy === 'Bloqueada' ? 'Bloqueada' : hasPendingIssue(room) ? 'Con incidencia' : roomIsReady(room) ? 'Lista' : room.cleaning
-const roomTone = (room: RoomState) => room.occupancy === 'Bloqueada' ? 'blocked' : hasPendingIssue(room) ? 'review' : room.cleaning === 'Limpia' ? 'ready' : room.cleaning === 'Sucia' ? 'dirty' : room.cleaning === 'En limpieza' ? 'working' : 'review'
-const roomAccess = (room?: RoomState) => !room ? 'Estado desconocido' : room.accessStatus && room.accessStatus !== 'Normal' ? room.accessStatus : room.occupancy === 'Libre' ? 'Disponible para entrar' : room.occupancy === 'Ocupada' ? 'Huésped dentro' : room.occupancy === 'Salida prevista' ? 'Salida pendiente' : 'No ingresar'
-const roomAccessTone = (room?: RoomState) => !room || room.occupancy === 'Bloqueada' || room.accessStatus === 'No molestar' ? 'blocked' : room.occupancy === 'Libre' || room.accessStatus === 'Limpieza solicitada' || room.accessStatus === 'Acceso autorizado' ? 'available' : 'waiting'
+const roomTone = (room: RoomState) => room.occupancy === 'Bloqueada' ? 'blocked' : hasPendingIssue(room) ? 'review' : room.cleaning === 'Limpia' ? 'ready' : room.cleaning === 'Sucia' ? 'dirty' : 'review'
 const ROOM_ISSUE_OPTIONS: RoomIssueType[] = ['Falta control de TV', 'Falta control de A/C', 'Luces no funcionan', 'A/C no funciona bien', 'No hay llaves', 'Falta papel higiénico', 'Faltan toallas', 'Otro faltante o falla']
-const QUICK_ROOM_CHECKS: Array<{ label: string; issue: RoomIssueType }> = [{ label: 'Toallas', issue: 'Faltan toallas' }, { label: 'Papel', issue: 'Falta papel higiénico' }, { label: 'Control TV', issue: 'Falta control de TV' }, { label: 'Control A/C', issue: 'Falta control de A/C' }, { label: 'Luces', issue: 'Luces no funcionan' }, { label: 'A/C', issue: 'A/C no funciona bien' }, { label: 'Llaves', issue: 'No hay llaves' }]
-const CLEANING_TYPES: OperationTask['type'][] = ['Limpieza de salida', 'Limpieza de estancia', 'Limpieza general', 'Reposición']
-const issueTaskMeta = (issue: RoomIssueType) => {
-  const technical = issue === 'Luces no funcionan' || issue === 'A/C no funciona bien'
-  return { type: (technical ? 'Mantenimiento' : 'Reposición') as OperationTask['type'], priority: (issue === 'No hay llaves' ? 'Crítica' : technical ? 'Alta' : 'Normal') as OperationTask['priority'], assignedTo: technical ? 'Gerencia' : 'Limpieza' }
-}
 const allowedTabsFor = (role: Role): OperationTab[] => role === 'Limpieza' ? ['Limpieza', 'Habitaciones'] : role === 'Recepción' ? ['Hoy', 'Habitaciones', 'Tours', 'Cierre diario'] : ['Cocina', 'Alberca'].includes(role) ? ['Hoy'] : ['Hoy', 'Habitaciones', 'Limpieza', 'Tours', 'Cierre diario']
 const canUpdateOperation = (role: Role) => ['Dueño', 'Gerencia', 'Administración', 'Recepción'].includes(role)
-const liveRoomsFrom = (rooms: RoomState[], reservations: Reservation[]) => rooms.map(room => {
-  if (room.occupancy === 'Bloqueada') return room
-  const current = reservations.find(reservation => reservation.roomNumber === room.roomNumber && reservation.status === 'Hospedado')
-  const next = reservations.filter(reservation => reservation.roomNumber === room.roomNumber && reservation.status === 'Confirmada' && reservation.checkOut > TODAY).sort((left, right) => left.checkIn.localeCompare(right.checkIn))[0]
-  return { ...room, occupancy: current ? (current.checkOut <= TODAY ? 'Salida prevista' as const : 'Ocupada' as const) : (room.occupancy === 'Ocupada' ? 'Ocupada' as const : 'Libre' as const), currentReservationId: current?.id, nextReservationId: next?.id }
-})
-
 export function OperationsView(props: Props) {
+  const TODAY = hotelDate()
   const { role, canWrite, reservations, rooms, tasks, days, tours, cashMovements, staff, staffTimeEntries, dailyOperation, onReservationsChange, onPersistReservation, onRoomsChange, onTasksChange, onDaysChange, onOperationEvent, onToursChange, onTourPayment, onTourStatus, onCashMovementsChange, onNotify } = props
   const allowedTabs = allowedTabsFor(role)
   const [tab, setTab] = useState<OperationTab>(allowedTabs[0])
   const [selectedDate, setSelectedDate] = useState(TODAY)
-  const [roomFilter, setRoomFilter] = useState<'Todas' | 'Atención' | 'Listas' | 'Ocupadas' | 'Bloqueadas'>('Atención')
+  const [departureBusy,setDepartureBusy]=useState(false)
+  const departureLock=useRef(false)
   const dateStripRef = useRef<HTMLElement>(null)
-  const liveRooms = useMemo(() => liveRoomsFrom(rooms, reservations), [rooms, reservations])
+  const liveRooms = rooms
   const hasOperationData = reservations.length > 0 || rooms.length > 0 || tasks.length > 0 || days.length > 0
 
   useEffect(() => {
@@ -108,11 +95,7 @@ export function OperationsView(props: Props) {
     if (container && active) container.scrollLeft = active.offsetLeft - container.clientWidth / 2 + active.clientWidth / 2
   }, [selectedDate])
 
-  const persistEvent = (roomNumber: string, actionType: Parameters<Props['onOperationEvent']>[0]['actionType'], work = '', note = '') =>
-    onOperationEvent({ roomNumber, actionType, work, note, worker: role, eventId: 'HMS-OP-' + crypto.randomUUID() })
-
   const isLiveDate = selectedDate === TODAY
-  const selectedDay = days.find(day => day.date === selectedDate) ?? { date: selectedDate, status: 'No iniciado' as const }
   const arrivals = reservations.filter(row => row.status === 'Confirmada' && (isLiveDate ? row.checkIn <= selectedDate && row.checkOut > selectedDate : row.checkIn === selectedDate))
   const departures = reservations.filter(row => isLiveDate ? row.status === 'Hospedado' && row.checkOut <= selectedDate : ['Confirmada', 'Hospedado'].includes(row.status) && row.checkOut === selectedDate)
   const stays = reservations.filter(row => occupiedOn(row, selectedDate) && (isLiveDate ? row.status === 'Hospedado' : true))
@@ -155,57 +138,38 @@ export function OperationsView(props: Props) {
   const displayMetrics = hasOperationData ? metrics : metrics.map(metric => ({ ...metric, value: '—', detail: 'Sin datos' }))
 
   const confirmDeparture = async (reservation: Reservation) => {
+    if(!canWrite||departureLock.current)return
+    departureLock.current=true;setDepartureBusy(true)
     try {
       const saved = await onPersistReservation(reservation.subReservationId, { status: 'Salida' })
       onReservationsChange(rows => rows.map(row =>
         row.subReservationId === reservation.subReservationId ? saved : row))
-      if (reservation.roomNumber) {
-        const recorded = await persistEvent(reservation.roomNumber, 'Limpieza solicitada',
-          'Limpieza de salida', 'Salida confirmada desde Operación diaria')
-        onNotify(recorded
-          ? 'Salida guardada y limpieza registrada'
-          : 'Salida guardada. Falta registrar la limpieza; revisa la habitación')
-      } else onNotify('Salida confirmada en RESERVAS')
+      onNotify('Salida confirmada. Habitaciones asignadas marcadas como sucias.')
     } catch (error) {
       console.warn('No se pudo confirmar la salida.', error)
-      onNotify('No se pudo guardar la salida en Google Sheets')
-    }
-  }
-  const markRoomReady = async (roomNumber: string) => {
-    const room = liveRooms.find(item => item.roomNumber === roomNumber)
-    if (room?.issues?.some(issue => issue.status === 'Pendiente')) {
-      onNotify(`${roomNumber} tiene incidencias pendientes`)
-      return
-    }
-    const ok = await persistEvent(roomNumber, 'Habitación aprobada', 'Revisión')
-    onNotify(ok ? `${roomNumber}: aprobación registrada` : `${roomNumber}: aprobación no guardada`)
+      onNotify(error instanceof Error ? error.message : 'No se pudo guardar la salida en Google Sheets')
+    } finally {departureLock.current=false;setDepartureBusy(false)}
   }
   const runPriorityAction = (item: PriorityItem) => {
     if (!isLiveDate) return
     if (item.reservation && item.action === 'Confirmar salida') { void confirmDeparture(item.reservation); return }
-    if (item.task?.type === 'Revisión') return markRoomReady(item.task.roomNumber)
     if (item.reservation && !item.reservation.roomNumber) return onNotify(`Abre ${item.reservation.id} desde el módulo Reservas para asignar habitación`)
-    if (item.roomNumber) { setTab(item.task && CLEANING_TYPES.includes(item.task.type) && allowedTabs.includes('Limpieza') ? 'Limpieza' : 'Habitaciones'); setSelectedDate(TODAY) }
+    if (item.roomNumber) { setTab(item.task && allowedTabs.includes('Limpieza') ? 'Limpieza' : 'Habitaciones'); setSelectedDate(TODAY) }
   }
   const chooseTab = (next: OperationTab) => { setTab(next); if (next === 'Habitaciones' || next === 'Limpieza') setSelectedDate(TODAY) }
 
   return <div className="page operations-page">
-    <section className="page-heading operation-heading"><div><p className="eyebrow">CENTRO DE CONTROL</p><h1>Operación</h1><p>Una sola vista para coordinar recepción, habitaciones y limpieza.</p></div><div className={`operation-day-state ${isLiveDate && selectedDay.status === 'Abierto' ? 'abierto' : ''}`}><span>{isLiveDate ? 'ESTADO OPERATIVO · FUENTE GOOGLE SHEETS' : selectedDate < TODAY ? 'CONSULTA HISTÓRICA' : 'PLANIFICACIÓN'}</span><strong>{isLiveDate ? selectedDay.status === 'Abierto' ? 'Actualizado' : 'Pendiente' : longDate(selectedDate)}</strong><small>{isLiveDate && selectedDay.openedAt ? `${selectedDay.openedBy} · ${selectedDay.openedAt}` : isLiveDate ? 'Recepción debe actualizar la operación' : 'Vista informativa · sin cambios operativos'}</small></div></section>
+    <section className="page-heading operation-heading"><div><p className="eyebrow">OPERACIÓN DIARIA</p><h1>Operación</h1></div><div className="operation-day-state"><span>HMS_IW</span><strong>{canWrite ? 'Conectado' : 'Consulta pendiente'}</strong><small>{longDate(selectedDate)}</small></div></section>
 
     {(tab === 'Hoy' || tab === 'Tours') && <section className="operation-date-strip" ref={dateStripRef}>{dayStrip.map(day => <button key={day.date} className={`${day.date === selectedDate ? 'active' : ''} ${day.date === TODAY ? 'today' : ''}`} onClick={() => setSelectedDate(day.date)}><span>{shortDate(day.date)}</span><b>{number(day.occupancy, 0)}%</b><small>{day.arrivals} lleg. · {day.departures} sal.</small><em>{day.cleaningLoad} limp.</em></button>)}</section>}
 
-    <section className="operation-controls"><div className="operation-tabs">{allowedTabs.map(item => <button key={item} className={tab === item ? 'active' : ''} onClick={() => chooseTab(item)}>{item === 'Hoy' ? <CalendarDays size={15}/> : item === 'Habitaciones' ? <BedDouble size={15}/> : item === 'Tours' ? <MapPinned size={15}/> : item === 'Cierre diario' ? <FileText size={15}/> : <Sparkles size={15}/>} {item === 'Hoy' ? 'Control de hoy' : item}</button>)}</div><div className="day-actions">{(tab === 'Hoy' || tab === 'Tours') && !isLiveDate && <button onClick={() => setSelectedDate(TODAY)}><CalendarDays size={14}/>Volver a hoy</button>}{tab === 'Hoy' && isLiveDate && canUpdateOperation(role) && <button className="primary-action" disabled title="La apertura de jornada requiere una conexión de escritura"><RefreshCw size={14}/>Inicio pendiente</button>}</div></section>
+    <section className="operation-controls"><div className="operation-tabs">{allowedTabs.map(item => <button key={item} className={tab === item ? 'active' : ''} onClick={() => chooseTab(item)}>{item === 'Hoy' ? <CalendarDays size={15}/> : item === 'Habitaciones' ? <BedDouble size={15}/> : item === 'Tours' ? <MapPinned size={15}/> : item === 'Cierre diario' ? <FileText size={15}/> : <Sparkles size={15}/>} {item === 'Hoy' ? 'Control de hoy' : item}</button>)}</div><div className="day-actions">{(tab === 'Hoy' || tab === 'Tours') && !isLiveDate && <button onClick={() => setSelectedDate(TODAY)}><CalendarDays size={14}/>Volver a hoy</button>}</div></section>
 
-    {tab === 'Hoy' && <TodayView date={selectedDate} isLive={isLiveDate} metrics={displayMetrics} arrivals={arrivals} departures={departures} stays={stays} priorities={priorities} onPriority={runPriorityAction}/>}
-    {tab === 'Habitaciones' && <RoomsView role={role} rooms={liveRooms} reservations={reservations} tasks={tasks} filter={roomFilter} setFilter={setRoomFilter} onRoomsChange={onRoomsChange} onTasksChange={onTasksChange} onOpenCleaning={() => chooseTab('Limpieza')} onOperationEvent={onOperationEvent} onNotify={onNotify}/>}
-    {tab === 'Limpieza' && <CleaningView
-      role={role} tasks={tasks.filter(task => task.date === TODAY || task.date < TODAY && (task.status !== 'Terminada' || task.completedAt?.startsWith(TODAY)))}
-      rooms={liveRooms} reservations={reservations} onTasksChange={onTasksChange}
-      onRoomsChange={onRoomsChange} onOperationEvent={onOperationEvent} onNotify={onNotify}
-    />}
+    {tab === 'Hoy' && <TodayView date={selectedDate} isLive={isLiveDate} metrics={displayMetrics} arrivals={arrivals} departures={departures} stays={stays} priorities={priorities} canConfirm={canWrite&&!departureBusy} onPriority={runPriorityAction}/>}
+    {(tab === 'Habitaciones' || tab === 'Limpieza') && <RoomBoard role={role} rooms={liveRooms} reservations={reservations} canWrite={canWrite} onOperationEvent={onOperationEvent} onNotify={onNotify}/>}
     {tab === 'Tours' && <ToursView
       role={role} date={selectedDate} tours={tours} reservations={reservations} cashMovements={cashMovements}
-      canWrite={canWrite} onTourPayment={onTourPayment} onTourStatus={onTourStatus} onToursChange={onToursChange} onCashMovementsChange={onCashMovementsChange} onNotify={onNotify}
+      canWrite={false} onTourPayment={onTourPayment} onTourStatus={onTourStatus} onToursChange={onToursChange} onCashMovementsChange={onCashMovementsChange} onNotify={onNotify}
     />}
     {tab === 'Cierre diario' && <DailyCloseView
       role={role} reservations={reservations} rooms={liveRooms} cashMovements={cashMovements}
@@ -230,6 +194,7 @@ function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staff
   dailyOperation: DailyOperationMetric[]
   onNotify: (message: string) => void
 }) {
+  const TODAY = hotelDate()
   const [notes, setNotes] = useState('')
   const cashOnly = role === 'Gerencia'
   const visibleCash = cashOnly ? cashMovements.filter(item => item.paymentMethod === 'Efectivo') : cashMovements
@@ -310,11 +275,11 @@ function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staff
   </section>
 }
 
-function TodayView({ date, isLive, metrics, arrivals, departures, stays, priorities, onPriority }: { date: string; isLive: boolean; metrics: OperationMetric[]; arrivals: Reservation[]; departures: Reservation[]; stays: Reservation[]; priorities: PriorityItem[]; onPriority: (item: PriorityItem) => void }) {
+function TodayView({ date, isLive, metrics, arrivals, departures, stays, priorities, canConfirm, onPriority }: { date: string; isLive: boolean; metrics: OperationMetric[]; arrivals: Reservation[]; departures: Reservation[]; stays: Reservation[]; priorities: PriorityItem[]; canConfirm:boolean; onPriority: (item: PriorityItem) => void }) {
   return <section className="operation-section">
     <div className="operation-summary">{metrics.map(metric => <article key={metric.label}><span>{metric.icon}{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small></article>)}</div>
     <div className="operation-main-grid">
-      <article className="panel priority-panel"><header><div><span>{isLive ? 'QUÉ SIGUE' : 'PUNTOS DE ATENCIÓN'}</span><h2>{priorities.length ? `${priorities.length} ${priorities.length === 1 ? 'prioridad' : 'prioridades'}` : 'Operación bajo control'}</h2></div><span className="data-state">{isLive ? 'AUTOMÁTICO' : 'SOLO LECTURA'}</span></header><div className="priority-list">{priorities.map(item => <div key={item.id} className={`priority-item ${item.level.toLowerCase()}`}><span className="priority-icon"><AlertTriangle size={15}/></span><div><b>{item.title}</b><p>{item.text}</p></div><button disabled={!isLive} onClick={() => onPriority(item)}>{isLive ? item.action : 'Informativo'}</button></div>)}{!priorities.length && <div className="all-clear"><CheckCircle2 size={22}/><b>Sin pendientes críticos</b><span>No hay acciones urgentes para esta fecha.</span></div>}</div></article>
+      <article className="panel priority-panel"><header><div><span>{isLive ? 'QUÉ SIGUE' : 'PUNTOS DE ATENCIÓN'}</span><h2>{priorities.length ? `${priorities.length} ${priorities.length === 1 ? 'prioridad' : 'prioridades'}` : 'Operación bajo control'}</h2></div><span className="data-state">{isLive ? 'AUTOMÁTICO' : 'SOLO LECTURA'}</span></header><div className="priority-list">{priorities.map(item => <div key={item.id} className={`priority-item ${item.level.toLowerCase()}`}><span className="priority-icon"><AlertTriangle size={15}/></span><div><b>{item.title}</b><p>{item.text}</p></div><button disabled={!isLive||(item.action==='Confirmar salida'&&!canConfirm)} onClick={() => onPriority(item)}>{isLive ? item.action : 'Informativo'}</button></div>)}{!priorities.length && <div className="all-clear"><CheckCircle2 size={22}/><b>Sin pendientes críticos</b><span>No hay acciones urgentes para esta fecha.</span></div>}</div></article>
       <DayAgenda date={date} arrivals={arrivals} departures={departures} stays={stays}/>
     </div>
   </section>
@@ -325,168 +290,51 @@ function DayAgenda({ date, arrivals, departures, stays }: { date: string; arriva
   return <article className="panel day-agenda"><header><div><span>AGENDA</span><h2>{shortDate(date)}</h2></div><b>{arrivals.length + departures.length}</b></header><div>{groups.map(group => <section key={group.title} className="agenda-group"><h3>{group.icon}{group.title}<b>{group.rows.length}</b></h3>{group.rows.map(row => <div className="agenda-row" key={`${group.title}-${row.id}`}><div><b>{row.roomNumber ?? 'Sin asignar'}</b><span>{row.guestName}</span></div><small>{row.status}</small></div>)}{!group.rows.length && <p>Sin movimientos</p>}</section>)}</div></article>
 }
 
-function RoomsView({ role, rooms, reservations, tasks, filter, setFilter, onRoomsChange, onTasksChange, onOpenCleaning, onOperationEvent, onNotify }: { role: Role; rooms: RoomState[]; reservations: Reservation[]; tasks: OperationTask[]; filter: 'Todas' | 'Atención' | 'Listas' | 'Ocupadas' | 'Bloqueadas'; setFilter: (value: 'Todas' | 'Atención' | 'Listas' | 'Ocupadas' | 'Bloqueadas') => void; onRoomsChange: Props['onRoomsChange']; onTasksChange: Props['onTasksChange']; onOpenCleaning: () => void; onOperationEvent: Props['onOperationEvent']; onNotify: (message: string) => void }) {
-  const [issueRoom, setIssueRoom] = useState<RoomState>()
-  const [issueType, setIssueType] = useState<RoomIssueType>('Falta control de TV')
-  const visible = rooms.filter(room => filter === 'Todas' || filter === 'Atención' && (room.cleaning !== 'Limpia' || room.occupancy === 'Bloqueada' || room.occupancy === 'Salida prevista' || hasPendingIssue(room)) || filter === 'Listas' && readyLabel(room) === 'Lista' || filter === 'Ocupadas' && ['Ocupada', 'Salida prevista'].includes(room.occupancy) || filter === 'Bloqueadas' && room.occupancy === 'Bloqueada')
-  const guest = (id?: string) => reservations.find(row => row.id === id)
-  const persist = (roomNumber: string, actionType: Parameters<Props['onOperationEvent']>[0]['actionType'], work: string, note = '') =>
-    onOperationEvent({ roomNumber, actionType, worker: role, work, note, eventId: 'HMS-OP-' + crypto.randomUUID() })
-  const requestCleaning = async (room: RoomState) => {
-    const occupied = room.occupancy === 'Ocupada'
-    const ok = await persist(room.roomNumber, occupied ? 'Limpieza solicitada' : 'Marcar sucia',
-      occupied ? 'Limpieza de estancia' : 'Limpieza general')
-    onNotify(ok ? `${room.roomNumber}: limpieza registrada` : `${room.roomNumber}: no se guardó la limpieza`)
+
+function RoomBoard({role,rooms,reservations,canWrite,onOperationEvent,onNotify}: Pick<Props,'role'|'rooms'|'reservations'|'canWrite'|'onOperationEvent'|'onNotify'>) {
+  const today=hotelDate()
+  const [filter,setFilter]=useState<'Todas'|'Sucia'|'Requiere limpieza'|'Limpia'|'Incidencias'>('Todas')
+  const [busy,setBusy]=useState(false)
+  const lock=useRef(false)
+  const [report,setReport]=useState<string>()
+  const [issueType,setIssueType]=useState<RoomIssueType>('Falta control de TV')
+  const [note,setNote]=useState('')
+  const [error,setError]=useState('')
+  const states=[{label:'Sucia',action:'Marcar sucia'},{label:'Requiere limpieza',action:'Limpieza solicitada'},{label:'Limpia',action:'Marcar limpia'}] as const
+  const arrival=(room:RoomState)=>reservations.find(r=>r.subReservationId===room.nextReservationId)
+  const order=(r:RoomState)=>(r.cleaning==='Sucia'?0:r.cleaning==='Requiere limpieza'?10:20)+(arrival(r)?.checkIn===today?0:1)
+  const visible=rooms.filter(r=>filter==='Todas'||(filter==='Incidencias'?hasPendingIssue(r):r.cleaning===filter)).sort((a,b)=>order(a)-order(b)||a.roomNumber.localeCompare(b.roomNumber,undefined,{numeric:true}))
+  const send=async(roomNumber:string,actionType:OperationEvent['actionType'],work='',note='',issueId?:string)=>{
+    if(!canWrite||lock.current)return false
+    lock.current=true;setBusy(true);setError('')
+    try{
+      const ok=await onOperationEvent({roomNumber,actionType,work,note,issueId,worker:role,eventId:'HMS-OP-'+crypto.randomUUID()})
+      if(ok)onNotify(roomNumber+': cambio registrado')
+      else setError('No se pudo confirmar el cambio. Actualiza los datos antes de repetir.')
+      return ok
+    }catch(e){setError(e instanceof Error?e.message:'No se pudo guardar el cambio.');return false}
+    finally{lock.current=false;setBusy(false)}
   }
-  const approveRoom = async (room: RoomState) => {
-    if (hasPendingIssue(room)) { onNotify(`${room.roomNumber} tiene incidencias pendientes`); return }
-    const ok = await persist(room.roomNumber, 'Habitación aprobada', 'Revisión')
-    onNotify(ok ? `${room.roomNumber}: aprobación guardada` : `${room.roomNumber}: aprobación no guardada`)
-  }
-  const reportIssue = async () => {
-    if (!issueRoom) return
-    if (issueRoom.issues?.some(issue => issue.status === 'Pendiente' && issue.type === issueType)) {
-      onNotify(`${issueType} ya está reportado en ${issueRoom.roomNumber}`)
-      return
-    }
-    const meta = issueTaskMeta(issueType)
-    const ok = await persist(issueRoom.roomNumber, 'Incidencia reportada', meta.type, issueType)
-    if (ok) setIssueRoom(undefined)
-    onNotify(ok ? `Incidencia registrada: ${issueType}` : 'No se guardó la incidencia')
-  }
-  const updateAccess = (_roomNumber: string, _accessStatus: RoomAccessStatus) =>
-    onNotify('Control de acceso pendiente de persistencia; no se ha guardado')
-  return <section className="operation-section">
-    <div className="room-board-toolbar"><div><span>ESTADO EN VIVO</span><h2>{visible.length} de 17 habitaciones</h2></div><select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}><option>Atención</option><option>Todas</option><option>Listas</option><option>Ocupadas</option><option>Bloqueadas</option></select></div>
-    <div className="room-board">{visible.map(room => {
-      const current = guest(room.currentReservationId)
-      const next = guest(room.nextReservationId)
-      const issues = room.issues?.filter(issue => issue.status === 'Pendiente') ?? []
-      const hasActiveCleaning = tasks.some(task => task.date <= TODAY && task.roomNumber === room.roomNumber && CLEANING_TYPES.includes(task.type) && task.status !== 'Terminada')
-      return <article key={room.roomNumber} className={`room-card ${roomTone(room)}`}>
-        <header><div><span>{room.roomType}</span><h3>{room.roomNumber}</h3></div><b>{readyLabel(room)}</b></header>
-        <div className="room-card-status"><span>Ocupación <b>{room.occupancy}</b></span><span>Limpieza <b>{room.cleaning}</b></span></div>
-        <div className={`room-access ${roomAccessTone(room)}`}>{roomAccess(room)}</div>
-        {room.occupancy === 'Ocupada' && <select className="room-access-select" value={room.accessStatus ?? 'Normal'} disabled title="Cambio de acceso pendiente de persistencia" onChange={event => updateAccess(room.roomNumber, event.target.value as RoomAccessStatus)} aria-label={`Acceso ${room.roomNumber}`}><option>Normal</option><option>No molestar</option><option>Limpieza solicitada</option><option>Acceso autorizado</option><option>Intentar más tarde</option></select>}
-        {current && <div className="room-guest"><small>Huésped actual</small><b>{current.guestName}</b><span>Salida {shortDate(current.checkOut)}</span></div>}
-        {next && <div className="room-guest next"><small>Próxima llegada</small><b>{next.guestName}</b><span>{shortDate(next.checkIn)}</span></div>}
-        {room.blockReason && <div className="room-block"><Wrench size={13}/>{room.blockReason}</div>}
-        {!!issues.length && <div className="room-issues"><small>{issues.length} incidencia{issues.length > 1 ? 's' : ''}</small>{issues.map(issue => <div key={issue.id}><span>{issue.type}</span></div>)}</div>}
-        <footer className="room-card-actions">
-          {room.cleaning === 'Limpia' && !['Bloqueada', 'Salida prevista'].includes(room.occupancy) && !hasActiveCleaning && <button className="dirty-action" onClick={() => requestCleaning(room)}>{room.occupancy === 'Ocupada' ? 'Solicitar limpieza' : 'Marcar sucia'}</button>}
-          {room.cleaning === 'Limpia' && hasActiveCleaning && <button className="open-cleaning" onClick={onOpenCleaning}>Ver solicitud</button>}
-          {room.occupancy === 'Salida prevista' && <button className="open-cleaning" disabled>Esperar salida</button>}
-          {room.cleaning === 'Por revisar' && <button className="approve-action" onClick={() => approveRoom(room)}>Aprobar y liberar</button>}
-          {room.cleaning !== 'Limpia' && room.cleaning !== 'Por revisar' && room.occupancy !== 'Bloqueada' && <button className="open-cleaning" disabled={!hasActiveCleaning} onClick={onOpenCleaning}>{room.cleaning === 'En limpieza' ? 'Ver progreso' : 'Ver en Limpieza'}</button>}
-          <button className="report-issue" onClick={() => { setIssueRoom(room); setIssueType('Falta control de TV') }}><PackageOpen size={13}/>Reportar problema</button>
-        </footer>
+  return <section className="simple-room-section">
+    <div className="simple-room-heading"><h2>Habitaciones ({rooms.length})</h2><div className="simple-room-filters" aria-label="Filtrar habitaciones">{(['Todas','Sucia','Requiere limpieza','Limpia','Incidencias'] as const).map(f=><button type="button" key={f} className={filter===f?'selected':''} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f} <b>{f==='Todas'?rooms.length:rooms.filter(r=>f==='Incidencias'?hasPendingIssue(r):r.cleaning===f).length}</b></button>)}</div></div>
+    {error&&<div role="alert" className="simple-room-alert">{error}</div>}
+    {!canWrite&&<div role="status" className="simple-room-alert">Actualiza la conexión para registrar cambios.</div>}
+    <div className="simple-room-grid">{visible.map(room=>{
+      const next=arrival(room),issues=room.issues?.filter(i=>i.status==='Pendiente')??[]
+      return <article className={'simple-room-card '+roomTone(room)} key={room.roomNumber}>
+        <header><div><h3>{room.roomNumber}</h3><span>{room.occupancy}{next?.checkIn===today?' · Llegada hoy':''}</span></div><strong className={'simple-room-status '+roomTone(room)}>{roomIsReady(room)?'Lista':room.cleaning}</strong></header>
+        <div className="simple-room-actions">{states.map(({label,action})=><button type="button" key={label} className={'state-'+action.replaceAll(' ','-').toLowerCase()+(room.cleaning===label?' selected':'')} aria-pressed={room.cleaning===label} disabled={busy||!canWrite} onClick={()=>void send(room.roomNumber,action)}>{label}</button>)}</div>
+        {issues.length>0&&<div className="simple-room-issues">{issues.map(issue=><div key={issue.id}><span><AlertTriangle size={15}/><span>{issue.type}{issue.note&&issue.note!==issue.type?<small>{issue.note}</small>:null}</span></span>{['Dueño','Gerencia'].includes(role)&&<button disabled={busy||!canWrite} onClick={()=>void send(room.roomNumber,'Incidencia resuelta','','',issue.id)}>Resolver</button>}</div>)}</div>}
+        <button className="simple-report" type="button" disabled={busy||!canWrite} onClick={()=>{setReport(room.roomNumber);setIssueType('Falta control de TV');setNote('')}}><Wrench size={16}/> Reportar problema</button>
       </article>
     })}</div>
-    {!visible.length && <div className="cleaning-empty"><CheckCircle2 size={25}/><b>Sin habitaciones en este filtro</b><span>El estado se actualiza con Reservas y Limpieza.</span></div>}
-    {issueRoom && <IssueDialog roomNumber={issueRoom.roomNumber} issueType={issueType} setIssueType={setIssueType} onClose={() => setIssueRoom(undefined)} onConfirm={reportIssue}/>}
+    {!visible.length&&<p role="status">{rooms.length?'No hay habitaciones con este filtro.':'No hay datos de habitaciones.'}</p>}
+    {report&&<div className="room-issue-backdrop"><section className="simple-room-dialog room-issue-dialog" role="dialog" aria-modal="true" aria-label={'Reportar problema '+report}>
+      <header><h2>Problema · {report}</h2><button disabled={busy} onClick={()=>setReport(undefined)} aria-label="Cerrar"><X size={18}/></button></header>
+      <div className="issue-options">{ROOM_ISSUE_OPTIONS.map(type=><button className={issueType===type?'selected':''} aria-pressed={issueType===type} onClick={()=>setIssueType(type)} key={type}>{type}</button>)}</div>
+      <label>Detalle (opcional)<textarea maxLength={500} rows={2} value={note} onChange={e=>setNote(e.target.value)} placeholder="Describe el problema"/></label>
+      {error&&<p role="alert">{error}</p>}
+      <footer><button disabled={busy} onClick={()=>setReport(undefined)}>Cancelar</button><button className="primary-action" disabled={busy||!canWrite} onClick={async()=>{if(await send(report,'Incidencia reportada',issueType,note))setReport(undefined)}}>{busy?'Guardando…':'Reportar'}</button></footer>
+    </section></div>}
   </section>
-}
-
-function CleaningView({ role, tasks, rooms, reservations, onTasksChange, onRoomsChange, onOperationEvent, onNotify }: { role: Role; tasks: OperationTask[]; rooms: RoomState[]; reservations: Reservation[]; onTasksChange: Props['onTasksChange']; onRoomsChange: Props['onRoomsChange']; onOperationEvent: Props['onOperationEvent']; onNotify: (message: string) => void }) {
-  const [queue, setQueue] = useState<CleaningQueue>('Salidas')
-  const [finishItem, setFinishItem] = useState<CleaningWorkItem>()
-  const [reportItem, setReportItem] = useState<CleaningWorkItem>()
-  const [selectedIssues, setSelectedIssues] = useState<RoomIssueType[]>([])
-  const [reportType, setReportType] = useState<RoomIssueType>('Falta control de TV')
-  const persist = (roomNumber: string, actionType: Parameters<Props['onOperationEvent']>[0]['actionType'], work: string, note = '') =>
-    onOperationEvent({ roomNumber, actionType, worker: role, work, note, eventId: 'HMS-OP-' + crypto.randomUUID() })
-  const grouped = new Map<string, OperationTask[]>()
-  tasks.filter(task => CLEANING_TYPES.includes(task.type)).forEach(task => grouped.set(task.roomNumber, [...(grouped.get(task.roomNumber) ?? []), task]))
-  const workItems: CleaningWorkItem[] = rooms.map(room => {
-    const roomTasks = grouped.get(room.roomNumber) ?? []
-    const activeTasks = roomTasks.filter(task => task.status !== 'Terminada')
-    const hasExit = room.occupancy === 'Salida prevista' || activeTasks.some(task => task.type === 'Limpieza de salida')
-    const needsCleaning = activeTasks.some(task => task.type !== 'Limpieza de salida') || ['Sucia', 'En limpieza'].includes(room.cleaning)
-    const section: CleaningQueue = hasExit ? 'Salidas' : room.occupancy !== 'Bloqueada' && needsCleaning ? 'Limpieza' : 'Check'
-    const priority = roomTasks.reduce<OperationTask['priority']>((highest, task) => ({ Normal: 1, Alta: 2, Crítica: 3 }[task.priority] > { Normal: 1, Alta: 2, Crítica: 3 }[highest] ? task.priority : highest), 'Normal')
-    return { roomNumber: room.roomNumber, roomType: room.roomType, tasks: roomTasks, section, priority }
-  })
-  const nextArrival = (room?: RoomState) => reservations.find(reservation => reservation.id === room?.nextReservationId)
-  const visibleItems = workItems.filter(item => item.section === queue).sort((left, right) => {
-    const leftRoom = rooms.find(room => room.roomNumber === left.roomNumber)
-    const rightRoom = rooms.find(room => room.roomNumber === right.roomNumber)
-    const score = (item: CleaningWorkItem, room?: RoomState) => (nextArrival(room)?.checkIn === TODAY ? 100 : 0) + ({ Crítica: 30, Alta: 20, Normal: 10 }[item.priority]) + (room?.occupancy === 'Libre' ? 5 : 0)
-    return score(right, rightRoom) - score(left, leftRoom)
-  })
-  const queueCount = (target: CleaningQueue) => workItems.filter(item => item.section === target).length
-  const itemHasCleaning = (item: CleaningWorkItem) => item.tasks.some(task => task.status !== 'Terminada' && task.type !== 'Reposición') || rooms.find(room => room.roomNumber === item.roomNumber)?.cleaning !== 'Limpia'
-
-  const startWork = async (item: CleaningWorkItem) => {
-    const ok = await persist(item.roomNumber, 'Inició limpieza', item.tasks[0]?.type ?? 'Limpieza general')
-    onNotify(ok ? `${item.roomNumber}: trabajo iniciado y guardado` : `${item.roomNumber}: no fue posible iniciar el trabajo`)
-  }
-  const completeWork = async (item: CleaningWorkItem, issues: RoomIssueType[] = []) => {
-    const ok = await persist(item.roomNumber, 'Terminó limpieza', item.tasks[0]?.type ?? 'Limpieza general')
-    if (!ok) { onNotify('No se pudo guardar la finalización'); return }
-    let failedIssues = 0
-    for (const issue of issues) {
-      if (!await persist(item.roomNumber, 'Incidencia reportada', 'Revisión', issue)) failedIssues++
-    }
-    setFinishItem(undefined)
-    setSelectedIssues([])
-    setQueue(issues.length ? 'Limpieza' : 'Check')
-    onNotify(failedIssues ? `Limpieza guardada; ${failedIssues} incidencias sin registrar` : `${item.roomNumber}: trabajo guardado`)
-  }
-  const confirmCheck = async (item: CleaningWorkItem) => {
-    const room = rooms.find(row => row.roomNumber === item.roomNumber)
-    if (!room || hasPendingIssue(room)) { onNotify('Existen incidencias pendientes'); return }
-    const ok = await persist(item.roomNumber, 'Check confirmado', 'Revisión')
-    onNotify(ok ? `${item.roomNumber}: check guardado` : `${item.roomNumber}: check no guardado`)
-  }
-  const reportProblem = async () => {
-    if (!reportItem) return
-    const room = rooms.find(item => item.roomNumber === reportItem.roomNumber)
-    if (room?.issues?.some(issue => issue.status === 'Pendiente' && issue.type === reportType)) {
-      onNotify('Esta incidencia ya se encuentra registrada')
-      return
-    }
-    const meta = issueTaskMeta(reportType)
-    const ok = await persist(reportItem.roomNumber, 'Incidencia reportada', meta.type, reportType)
-    if (ok) setReportItem(undefined)
-    onNotify(ok ? `Incidencia registrada: ${reportType}` : 'No se pudo guardar la incidencia')
-  }
-
-  return <section className="cleaning-workspace">
-    <div className="cleaning-heading"><div><span>HABITACIONES DE HOY</span><h2>{longDate(TODAY)}</h2></div><div><b>{workItems.length}</b><span>habitaciones organizadas</span></div></div>
-    <div className="cleaning-queue-tabs">{(['Salidas', 'Limpieza', 'Check'] as CleaningQueue[]).map(item => <button key={item} className={queue === item ? 'active' : ''} onClick={() => setQueue(item)}><span>{item}</span><b>{queueCount(item)}</b></button>)}</div>
-    <div className={`cleaning-task-list ${queue === 'Check' ? 'check-grid' : ''}`}>{visibleItems.map((item, index) => {
-      const room = rooms.find(room => room.roomNumber === item.roomNumber)
-      const arrival = nextArrival(room)
-      const accessBlocked = room?.occupancy === 'Bloqueada' || room?.accessStatus === 'No molestar' || room?.occupancy === 'Salida prevista'
-      const issueCount = room?.issues?.filter(issue => issue.status === 'Pendiente').length ?? 0
-      const activeTasks = item.tasks.filter(task => task.status !== 'Terminada')
-      const inProgress = activeTasks.some(task => task.status === 'En proceso') || room?.cleaning === 'En limpieza'
-      const completedToday = item.tasks.find(task => task.status === 'Terminada' && task.completedAt?.startsWith(TODAY))
-      const labels: string[] = [...new Set(activeTasks.map(task => task.type))]
-      if (!labels.length) labels.push(item.section === 'Salidas' ? 'Salida pendiente' : item.section === 'Check' ? 'Check de habitación' : 'Limpieza')
-      const note = activeTasks.find(task => task.type !== 'Reposición')?.note ?? (item.section === 'Salidas' ? 'Esperar confirmación de salida de recepción.' : room?.occupancy === 'Bloqueada' ? room.blockReason ?? 'Habitación bloqueada. No ingresar.' : item.section === 'Check' ? room?.occupancy === 'Ocupada' ? 'Habitación ocupada: revisar el estado sin ingresar.' : 'Sin limpieza pendiente. Reportar cualquier faltante o falla.' : 'Habitación pendiente de limpieza.')
-      const deadline = item.tasks.find(task => task.deadline)?.deadline ?? 'hoy'
-      return <article key={item.roomNumber} className={`cleaning-work-card ${item.priority.toLowerCase()} ${item.section.toLowerCase()}`}>
-        <div className="cleaning-order">{index + 1}</div>
-        <div className="cleaning-work-main">
-          <header><div><div className="task-kind-row">{labels.map(label => <span key={label}>{label}</span>)}</div><h3>{item.roomNumber}</h3></div><b className={`task-access ${roomAccessTone(room)}`}>{roomAccess(room)}</b></header>
-          <div className="cleaning-context">{arrival?.checkIn === TODAY && <span className="arrival-warning"><CalendarDays size={13}/>Llegada hoy · 3:00 p. m.</span>}{item.section !== 'Check' && <span><Clock3 size={13}/>Límite {deadline}</span>}{inProgress && <span className="working-label"><Sparkles size={13}/>En proceso</span>}{completedToday && <span><CheckCircle2 size={13}/>Terminada {completionTime(completedToday.completedAt)}</span>}{issueCount > 0 && <span className="issue-warning"><Wrench size={13}/>{issueCount} problema{issueCount > 1 ? 's' : ''}</span>}</div>
-          <p>{note}</p>
-        </div>
-        <div className="cleaning-work-actions">
-          {item.section !== 'Check' && !inProgress && <button className="primary-action" disabled={accessBlocked} onClick={() => startWork(item)}><Play size={15}/>{accessBlocked ? room?.occupancy === 'Salida prevista' ? 'Esperar salida' : 'No ingresar' : 'Empezar'}</button>}
-          {item.section !== 'Check' && inProgress && <button className="primary-action" onClick={() => itemHasCleaning(item) ? (setFinishItem(item), setSelectedIssues([])) : completeWork(item)}><CheckCircle2 size={15}/>{itemHasCleaning(item) ? 'Terminar habitación' : 'Completar'}</button>}
-          {item.section === 'Check' && room?.cleaning === 'Por revisar' && <button className="primary-action" onClick={() => confirmCheck(item)}><CheckCircle2 size={15}/>Confirmar check</button>}
-          <button className="secondary-action" onClick={() => { setReportItem(item); setReportType('Falta control de TV') }}><Wrench size={14}/>Reportar problema</button>
-        </div>
-      </article>
-    })}{!visibleItems.length && <div className="cleaning-empty"><CheckCircle2 size={25}/><b>Sin habitaciones en {queue}</b><span>Las 17 habitaciones se organizan automáticamente según su atención del día.</span></div>}</div>
-
-    {finishItem && <div className="room-issue-backdrop" role="presentation"><section className="cleaning-finish-dialog" role="dialog" aria-modal="true" aria-label={`Terminar limpieza de ${finishItem.roomNumber}`}><header><div><span>HABITACIÓN {finishItem.roomNumber}</span><h2>Revisión rápida</h2><p>Todo está correcto por defecto. Toca únicamente lo que falte o no funcione.</p></div><button onClick={() => setFinishItem(undefined)} aria-label="Cerrar"><X size={17}/></button></header><div className="quick-room-checks">{QUICK_ROOM_CHECKS.map(check => { const selected = selectedIssues.includes(check.issue); return <button key={check.issue} className={selected ? 'has-issue' : ''} aria-pressed={selected} onClick={() => setSelectedIssues(current => selected ? current.filter(issue => issue !== check.issue) : [...current, check.issue])}><CheckCircle2 size={16}/><span>{check.label}</span><small>{selected ? 'Reportar' : 'Correcto'}</small></button> })}</div><footer><button onClick={() => setFinishItem(undefined)}>Cancelar</button><button className="primary-action" onClick={() => completeWork(finishItem, selectedIssues)}>Terminar habitación</button></footer></section></div>}
-    {reportItem && <IssueDialog roomNumber={reportItem.roomNumber} issueType={reportType} setIssueType={setReportType} onClose={() => setReportItem(undefined)} onConfirm={reportProblem}/>}
-  </section>
-}
-
-function IssueDialog({ roomNumber, issueType, setIssueType, onClose, onConfirm }: { roomNumber: string; issueType: RoomIssueType; setIssueType: (issue: RoomIssueType) => void; onClose: () => void; onConfirm: () => void }) {
-  return <div className="room-issue-backdrop" role="presentation"><section className="room-issue-dialog" role="dialog" aria-modal="true" aria-label={`Reportar problema en ${roomNumber}`}><header><div><span>HABITACIÓN {roomNumber}</span><h2>Reportar problema</h2></div><button onClick={onClose} aria-label="Cerrar"><X size={17}/></button></header><div className="issue-options">{ROOM_ISSUE_OPTIONS.map(option => <button key={option} className={issueType === option ? 'selected' : ''} onClick={() => setIssueType(option)}>{option}</button>)}</div><footer><button onClick={onClose}>Cancelar</button><button className="primary-action" onClick={onConfirm}>Registrar problema</button></footer></section></div>
 }

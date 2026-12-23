@@ -84,6 +84,7 @@ function App() {
   const [operationLoaded, setOperationLoaded] = useState(false)
   const [operationReady, setOperationReady] = useState(false)
   const [operationLoading, setOperationLoading] = useState(false)
+  const [operationError, setOperationError] = useState('')
   const [rmsLoaded, setRmsLoaded] = useState(false)
   const [rmsLoading, setRmsLoading] = useState(false)
   const [rmsError, setRmsError] = useState('')
@@ -307,15 +308,18 @@ function App() {
   }
 
   const loadOperation = async (refresh = false) => {
-    if (!hotelService.canReadPrivate || operationLoading) return false
+    if (!hotelService.operationCanRead || operationLoading) return false
     setOperationLoading(true)
+    setOperationError('')
     try {
       const operation = await hotelService.getOperation(refresh)
       setData(current => current ? { ...current, ...operation } : current)
+      void loadCash(refresh)
       setOperationLoaded(true)
       setOperationReady(true)
       return true
     } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'No se pudo leer HMS_IW.')
       console.warn('No fue posible cargar Operación diaria.', error)
       setOperationLoaded(true)
       setOperationReady(false)
@@ -326,22 +330,27 @@ function App() {
   }
 
   const recordOperationEvent = async (event: Parameters<typeof hotelService.recordOperationEvent>[0]) => {
-    if (!hotelService.canWrite) {
+    if (!hotelService.operationCanWrite) {
       setToast('La escritura requiere una sesión verificada')
       return false
     }
     try {
       const result = await hotelService.recordOperationEvent(event)
-      if (!result.recorded) throw new Error('Apps Script no confirmó el evento')
+      if (!result.recorded) throw new Error('HMS_IW no confirmó el evento')
     } catch (error) {
       console.warn('Escritura operativa no confirmada.', error)
-      setToast('El evento no fue confirmado en el servidor')
+      setToast(error instanceof Error ? error.message : 'El evento no fue confirmado en el servidor')
       return false
     }
     try {
       const payload = await hotelService.getOperation(true)
       setData(current => current ? { ...current, ...payload } : current)
+      setOperationReady(true)
+      setOperationLoaded(true)
+      setOperationError('')
     } catch (error) {
+      setOperationReady(false)
+      setOperationError('El evento se guardó; actualiza para consultar el estado reciente.')
       console.warn('Evento guardado, pero falló la lectura posterior.', error)
       setToast('Evento guardado; actualiza Operación para ver el estado reciente')
     }
@@ -515,7 +524,13 @@ function App() {
   const updateReservations = (updater: (rows: DashboardData['reservations']) => DashboardData['reservations']) => {
     setData(current => current ? { ...current, reservations: updater(current.reservations) } : current)
   }
-  const persistReservation = (reservationKey: string, changes: Partial<DashboardData['reservations'][number]>) => hotelService.updateReservation(reservationKey, changes)
+  const persistReservation = async (reservationKey: string, changes: Partial<DashboardData['reservations'][number]>) => {
+    const saved = await hotelService.updateReservation(reservationKey, changes)
+    setData(current => current ? { ...current, reservations: current.reservations.map(row => row.subReservationId === saved.subReservationId ? saved : row) } : current)
+    setOperationLoaded(false)
+    setOperationReady(false)
+    return saved
+  }
   const persistPayment = async (reservationKey: string, amount: number, method: 'Efectivo' | 'Tarjeta' | 'Transferencia', paymentId: string) => {
     const saved = await hotelService.recordReservationPayment(reservationKey, amount, method, paymentId)
     setCashLoaded(false)
@@ -635,7 +650,7 @@ function App() {
       setToast(updated && bookingsUpdated ? 'Caja actualizada' : 'No se pudo actualizar Caja')
       return
     }
-    if (active === 'Operación diaria' && hotelService.canReadPrivate) {
+    if (active === 'Operación diaria' && hotelService.operationCanRead) {
       const updated = await loadOperation(true)
       setToast(updated ? 'Operación diaria actualizada' : 'No se pudo actualizar Operación diaria')
       return
@@ -698,11 +713,12 @@ function App() {
         reservations={data.reservations} onChange={updateReservations}
         onPersist={hotelService.reservationsCanWrite ? persistReservation : undefined}
         onPayment={hotelService.reservationsCanWrite ? persistPayment : undefined}
-        onRequestCleaning={undefined}
+        onRequestCleaning={roomNumber => recordOperationEvent({roomNumber,actionType:'Limpieza solicitada',worker:role,eventId:'HMS-OP-'+crypto.randomUUID()})}
         onNotify={setToast}
       />}
+      {active === 'Operación diaria' && operationError && <div className="system-demo-banner" role="alert">{operationError} <button onClick={() => void loadOperation(true)}>Reintentar</button></div>}
       {active === 'Operación diaria' && <OperationsView
-        role={role} canWrite={hotelService.canWrite && operationReady && !operationLoading} reservations={data.reservations} rooms={data.roomStates} tasks={data.operationTasks}
+        role={role} canWrite={hotelService.operationCanWrite && operationReady && !operationLoading} reservations={data.reservations} rooms={data.roomStates} tasks={data.operationTasks}
         days={data.operationDays} tours={data.tours} cashMovements={data.cashMovements}
         staff={data.staff} staffTimeEntries={data.staffTimeEntries} dailyOperation={data.dailyOperation}
         onReservationsChange={updateReservations} onRoomsChange={updateRooms} onTasksChange={updateTasks}

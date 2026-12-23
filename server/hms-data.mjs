@@ -44,7 +44,17 @@ export async function runHmsTransaction(client,work,{scope='operation'}={}){
   }
   const commit=async(patches)=>{
    if(!locked||committed)throw Error('sheet_transaction_closed')
-   const requests=buildHmsUpdates(schema.sheets,patches,{scope})
+   // Grow the append-only cleaning log as needed, in the same atomic write.
+   // No other table gets automatically expanded.
+   const sheets=structuredClone(schema.sheets),growth=[]
+   const log=sheets.find(s=>s.properties.title==='REGISTRO_LIMPIEZA')?.properties
+   const required=Math.max(0,...patches.filter(p=>p.table==='REGISTRO_LIMPIEZA').map(p=>p.row))
+   if(scope==='operation'&&log&&required>log.gridProperties.rowCount){
+    const length=Math.max(500,required-log.gridProperties.rowCount)
+    growth.push({appendDimension:{sheetId:log.sheetId,dimension:'ROWS',length}})
+    log.gridProperties.rowCount+=length
+   }
+   const requests=[...growth,...buildHmsUpdates(sheets,patches,{scope})]
    const tables=[...new Set(patches.map(p=>p.table))].filter(t=>t!==HMS_SYNC_TABLE)
    if(tables.length){
     const headers=await client.read(tables.map(t=>{

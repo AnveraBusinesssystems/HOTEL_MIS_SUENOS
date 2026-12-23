@@ -117,3 +117,11 @@ test('existing private reporting APIs still reject unauthorized requests',async(
   assert.equal(res.statusCode,401,name)
  }
 })
+test('append-only cleaning log grows atomically without resizing other tables',async()=>{
+ const c=fakeClient()
+ await runHmsTransaction(c,tx=>tx.commit([{table:'REGISTRO_LIMPIEZA',row:1001,values:{A:46378,B:'CHA-1',C:'Marcar sucia'}}]))
+ assert.equal(c.batches[1][0].appendDimension.dimension,'ROWS')
+ assert.equal(c.batches[1][0].appendDimension.length,500)
+ assert.equal(c.batches[1][1].updateCells.start.rowIndex,1000)
+ assert.equal(c.lock,null)
+})

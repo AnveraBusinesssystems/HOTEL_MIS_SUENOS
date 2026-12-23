@@ -1,3 +1,4 @@
+import {checkoutCleaningPatches} from './operation-data.mjs'
 import {HMS_TABLES,HMS_CONFIG_RANGES,tableRange,validateHeader} from './hms-schema.mjs'
 import {makeReservations} from './reservations-data.mjs'
 import {readSheets} from './google-sheets.mjs'
@@ -101,7 +102,9 @@ export async function reservationAction(tx,request,principal,now=new Date()){
   if(target==='Hospedado')requireThat(result.roomNumber||result.assignedRooms.length,'Asigna una habitación antes del check-in.')
   values.Q=raw[target];result.status=target
  }
- await tx.commit([{table:R,row:rowIndex(rows,R,res.i),values}]);return result
+ const patches=[{table:R,row:rowIndex(rows,R,res.i),values}]
+ if(result.status==='Salida'&&res.data.status!=='Salida')patches.push(...await checkoutCleaningPatches(tx,result.assignedRooms,principal,now,request.reservationKey))
+ await tx.commit(patches);return result
 }
 export function makeCash(ledger,closures,now=new Date()){
  const ids=new Set(),dates=new Set(),cashMovements=[],cashDays=[]

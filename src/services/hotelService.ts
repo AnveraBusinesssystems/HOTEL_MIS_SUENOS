@@ -17,6 +17,8 @@ export const hotelService = {
   canReadPrivate: apiClient.canReadPrivate,
   canWrite: apiClient.canWrite,
   reservationsCanWrite: true,
+  operationCanRead: true,
+  operationCanWrite: true,
   cashCanRead: true,
   cashCanWrite: true,
 
