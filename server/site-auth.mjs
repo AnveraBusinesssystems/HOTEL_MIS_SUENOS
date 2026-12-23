@@ -7,7 +7,7 @@ const managerConfigured=()=>validPassword(process.env.HMS_MANAGER_PASSWORD)
 export const configured=()=>validPassword(process.env.HMS_SITE_PASSWORD)&&typeof process.env.HMS_SESSION_SECRET==='string'&&process.env.HMS_SESSION_SECRET.length>=32
 const matches=(value,secret)=>validPassword(secret)&&timingSafeEqual(digest(value),digest(secret))
 export function principalForPassword(value){
- if(!configured()||typeof value!=='string')return null
+ if(!configured()||typeof value!=='string'||!/^\d+$/.test(value))return null
  if(matches(value,process.env.HMS_SITE_PASSWORD))return owner
  if(matches(value,process.env.HMS_MANAGER_PASSWORD))return manager
  return null

@@ -15,6 +15,9 @@ const origin={host:'hotel.example',origin:'https://hotel.example','sec-fetch-sit
 test('site login verifies credentials, signs identity and rejects expired or modified sessions',()=>withAuth(()=>{
  assert.equal(checkPassword('wrong'),false)
  assert.equal(checkPassword('0123'),true)
+ assert.equal(checkPassword(123),false)
+ assert.equal(checkPassword('01a23'),false)
+ assert.equal(checkPassword('0123 '),false)
  const now=Date.now(),cookie=sessionCookie(now).split(';')[0]
  assert.equal(hasSession({headers:{cookie}},now),true)
  assert.equal(hasSession({headers:{cookie:cookie+'x'}},now),false)

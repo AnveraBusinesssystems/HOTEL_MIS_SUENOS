@@ -58,3 +58,8 @@ test('production launch docs and demo warning exist', () => {
   assert.match(app, /DATOS AGREGADOS EN VIVO/)
   assert.match(file('src/staff-management.css'), /\.system-demo-banner/)
 })
+
+test('login keeps PIN masked, requests numeric keyboard and filters non-digits', () => {
+  assert.match(app, /id="password"[^>]*type="password"[^>]*inputMode="numeric"[^>]*pattern="\[0-9\]\+"/)
+  assert.ok(app.includes("event.target.value.replace(/[^0-9]/g, '')"))
+})
