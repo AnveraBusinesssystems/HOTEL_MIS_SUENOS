@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, BedDouble, CalendarDays, CheckCircle2, Clock3, Download, FileText, LogIn, LogOut,
-  Mail, MapPinned, PackageOpen, Play, RefreshCw, Send, Sparkles, TrendingUp, UserRound, WalletCards, Wrench, X,
+  AlertTriangle, BedDouble, CalendarDays, CheckCircle2, LogIn, LogOut,
+  MapPinned, Sparkles, UserRound, Wrench, X,
 } from 'lucide-react'
 import type {
-  CashMovement, DailyOperationMetric, OperationDay, OperationTask, Reservation, Role, RoomAccessStatus, RoomIssueType, RoomState, StaffMember, StaffTimeEntry, TourBooking,
+  CashMovement, DailyOperationMetric, OperationDay, OperationTask, Reservation, Role, RoomIssueType, RoomState, TourBooking,
 } from '../types'
-import { longDate, money, number, percent, shortDate } from '../utils'
+import { longDate, number, shortDate } from '../utils'
 import { ToursView } from './ToursView'
 import type { OperationEvent } from '../services/operationService'
 import './RoomBoard.css'
@@ -16,10 +16,9 @@ const hotelDate = () => {
   const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? ''
   return `${value('year')}-${value('month')}-${value('day')}`
 }
-const hotelTime = () => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Cancun', hour: '2-digit', minute: '2-digit' }).format(new Date())
 // Each render uses Holbox's current date, including after midnight.
 
-type OperationTab = 'Hoy' | 'Habitaciones' | 'Limpieza' | 'Tours' | 'Cierre diario'
+type OperationTab = 'Hoy' | 'Habitaciones' | 'Limpieza' | 'Tours'
 type CleaningQueue = 'Salidas' | 'Limpieza' | 'Check'
 type PriorityItem = {
   id: string
@@ -49,8 +48,6 @@ type Props = {
   days: OperationDay[]
   tours: TourBooking[]
   cashMovements: CashMovement[]
-  staff: StaffMember[]
-  staffTimeEntries: StaffTimeEntry[]
   dailyOperation: DailyOperationMetric[]
   onReservationsChange: (updater: (rows: Reservation[]) => Reservation[]) => void
   onPersistReservation: (reservationKey: string, changes: Partial<Reservation>) => Promise<Reservation>
@@ -71,11 +68,11 @@ const roomIsReady = (room?: RoomState) => !!room && room.occupancy === 'Libre' &
 const readyLabel = (room: RoomState) => room.occupancy === 'Bloqueada' ? 'Bloqueada' : hasPendingIssue(room) ? 'Con incidencia' : roomIsReady(room) ? 'Lista' : room.cleaning
 const roomTone = (room: RoomState) => room.occupancy === 'Bloqueada' ? 'blocked' : hasPendingIssue(room) ? 'review' : room.cleaning === 'Limpia' ? 'ready' : room.cleaning === 'Sucia' ? 'dirty' : 'review'
 const ROOM_ISSUE_OPTIONS: RoomIssueType[] = ['Falta control de TV', 'Falta control de A/C', 'Luces no funcionan', 'A/C no funciona bien', 'No hay llaves', 'Falta papel higiénico', 'Faltan toallas', 'Otro faltante o falla']
-const allowedTabsFor = (role: Role): OperationTab[] => role === 'Limpieza' ? ['Limpieza', 'Habitaciones'] : role === 'Recepción' ? ['Hoy', 'Habitaciones', 'Tours', 'Cierre diario'] : ['Cocina', 'Alberca'].includes(role) ? ['Hoy'] : ['Hoy', 'Habitaciones', 'Limpieza', 'Tours', 'Cierre diario']
+const allowedTabsFor = (role: Role): OperationTab[] => role === 'Limpieza' ? ['Limpieza', 'Habitaciones'] : role === 'Recepción' ? ['Hoy', 'Habitaciones', 'Tours'] : ['Cocina', 'Alberca'].includes(role) ? ['Hoy'] : ['Hoy', 'Habitaciones', 'Limpieza', 'Tours']
 const canUpdateOperation = (role: Role) => ['Dueño', 'Gerencia', 'Administración', 'Recepción'].includes(role)
 export function OperationsView(props: Props) {
   const TODAY = hotelDate()
-  const { role, canWrite, reservations, rooms, tasks, days, tours, cashMovements, staff, staffTimeEntries, dailyOperation, onReservationsChange, onPersistReservation, onRoomsChange, onTasksChange, onDaysChange, onOperationEvent, onToursChange, onTourPayment, onTourStatus, onCashMovementsChange, onNotify } = props
+  const { role, canWrite, reservations, rooms, tasks, days, tours, cashMovements, dailyOperation, onReservationsChange, onPersistReservation, onRoomsChange, onTasksChange, onDaysChange, onOperationEvent, onToursChange, onTourPayment, onTourStatus, onCashMovementsChange, onNotify } = props
   const allowedTabs = allowedTabsFor(role)
   const [tab, setTab] = useState<OperationTab>(allowedTabs[0])
   const [selectedDate, setSelectedDate] = useState(TODAY)
@@ -163,7 +160,7 @@ export function OperationsView(props: Props) {
 
     {(tab === 'Hoy' || tab === 'Tours') && <section className="operation-date-strip" ref={dateStripRef}>{dayStrip.map(day => <button key={day.date} className={`${day.date === selectedDate ? 'active' : ''} ${day.date === TODAY ? 'today' : ''}`} onClick={() => setSelectedDate(day.date)}><span>{shortDate(day.date)}</span><b>{number(day.occupancy, 0)}%</b><small>{day.arrivals} lleg. · {day.departures} sal.</small><em>{day.cleaningLoad} limp.</em></button>)}</section>}
 
-    <section className="operation-controls"><div className="operation-tabs">{allowedTabs.map(item => <button key={item} className={tab === item ? 'active' : ''} onClick={() => chooseTab(item)}>{item === 'Hoy' ? <CalendarDays size={15}/> : item === 'Habitaciones' ? <BedDouble size={15}/> : item === 'Tours' ? <MapPinned size={15}/> : item === 'Cierre diario' ? <FileText size={15}/> : <Sparkles size={15}/>} {item === 'Hoy' ? 'Control de hoy' : item}</button>)}</div><div className="day-actions">{(tab === 'Hoy' || tab === 'Tours') && !isLiveDate && <button onClick={() => setSelectedDate(TODAY)}><CalendarDays size={14}/>Volver a hoy</button>}</div></section>
+    <section className="operation-controls"><div className="operation-tabs">{allowedTabs.map(item => <button key={item} className={tab === item ? 'active' : ''} onClick={() => chooseTab(item)}>{item === 'Hoy' ? <CalendarDays size={15}/> : item === 'Habitaciones' ? <BedDouble size={15}/> : item === 'Tours' ? <MapPinned size={15}/> : <Sparkles size={15}/>} {item === 'Hoy' ? 'Control de hoy' : item}</button>)}</div><div className="day-actions">{(tab === 'Hoy' || tab === 'Tours') && !isLiveDate && <button onClick={() => setSelectedDate(TODAY)}><CalendarDays size={14}/>Volver a hoy</button>}</div></section>
 
     {tab === 'Hoy' && <TodayView date={selectedDate} isLive={isLiveDate} metrics={displayMetrics} arrivals={arrivals} departures={departures} stays={stays} priorities={priorities} canConfirm={canWrite&&!departureBusy} onPriority={runPriorityAction}/>}
     {(tab === 'Habitaciones' || tab === 'Limpieza') && <RoomBoard role={role} rooms={liveRooms} reservations={reservations} canWrite={canWrite} onOperationEvent={onOperationEvent} onNotify={onNotify}/>}
@@ -171,108 +168,8 @@ export function OperationsView(props: Props) {
       role={role} date={selectedDate} tours={tours} reservations={reservations} cashMovements={cashMovements}
       canWrite={false} onTourPayment={onTourPayment} onTourStatus={onTourStatus} onToursChange={onToursChange} onCashMovementsChange={onCashMovementsChange} onNotify={onNotify}
     />}
-    {tab === 'Cierre diario' && <DailyCloseView
-      role={role} reservations={reservations} rooms={liveRooms} cashMovements={cashMovements}
-      staff={staff} staffTimeEntries={staffTimeEntries} dailyOperation={dailyOperation} onNotify={onNotify}
-    />}
+
   </div>
-}
-
-const addDays = (date: string, amount: number) => {
-  const value = new Date(`${date}T12:00:00`)
-  value.setDate(value.getDate() + amount)
-  return value.toISOString().slice(0, 10)
-}
-
-function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staffTimeEntries, dailyOperation, onNotify }: {
-  role: Role
-  reservations: Reservation[]
-  rooms: RoomState[]
-  cashMovements: CashMovement[]
-  staff: StaffMember[]
-  staffTimeEntries: StaffTimeEntry[]
-  dailyOperation: DailyOperationMetric[]
-  onNotify: (message: string) => void
-}) {
-  const TODAY = hotelDate()
-  const [notes, setNotes] = useState('')
-  const cashOnly = role === 'Gerencia'
-  const visibleCash = cashOnly ? cashMovements.filter(item => item.paymentMethod === 'Efectivo') : cashMovements
-  const activeCash = visibleCash.filter(item => item.date === TODAY && item.status !== 'Anulado')
-  const cashIn = activeCash.filter(item => item.type === 'Entrada').reduce((sum, item) => sum + item.amount, 0)
-  const cashOut = activeCash.filter(item => item.type === 'Salida').reduce((sum, item) => sum + item.amount, 0)
-  const occupied = reservations.filter(item => occupiedOn(item, TODAY))
-  const todayOperation = dailyOperation.find(row => row.date === TODAY)
-  const createdToday = reservations.filter(item => item.createdAt.startsWith(TODAY)).length
-  const attendance = staffTimeEntries.filter(item => item.date === TODAY)
-  const staffNames = attendance.map(entry => staff.find(employee => employee.id === entry.employeeId)?.name).filter(Boolean)
-  const hasReservations = reservations.length > 0 || dailyOperation.length > 0
-  const hasRooms = rooms.length > 0
-  const hasCash = visibleCash.length > 0
-  const hasAttendance = staffTimeEntries.length > 0
-  const canSend = ['Dueño', 'Gerencia', 'Administración', 'Recepción'].includes(role)
-  const forecast = Array.from({ length: 7 }, (_, index) => {
-    const date = addDays(TODAY, index + 1)
-    const active = reservations.filter(item => occupiedOn(item, date))
-    const daily = dailyOperation.find(row => row.date === date)
-    const revenue = daily?.revenue ?? null
-    return {
-      date,
-      occupied: daily?.occupied ?? active.length,
-      capacity: daily?.capacity ?? 17,
-      arrivals: daily?.arrivals ?? reservations.filter(item => !['Cancelada', 'No show'].includes(item.status) && item.checkIn === date).length,
-      departures: daily?.departures ?? reservations.filter(item => !['Cancelada', 'No show'].includes(item.status) && item.checkOut === date).length,
-      adr: daily?.adr ?? (revenue != null && active.length ? revenue / active.length : null),
-      revpar: daily?.revpar ?? (revenue != null ? revenue / 17 : null),
-    }
-  })
-  const averageForecastOccupancy = forecast.reduce((sum, day) => sum + (day.capacity ? day.occupied / day.capacity * 100 : 0), 0) / forecast.length
-  const downloadPdf = () => {
-    const originalTitle = document.title
-    document.title = `Cierre diario ${TODAY} - Hotel Mis Sueños`
-    window.addEventListener('afterprint', () => { document.title = originalTitle }, { once: true })
-    window.print()
-  }
-  const sendUnavailable = () => onNotify('El envío por correo se habilitará al conectar Apps Script')
-
-  return <section className="daily-close-view">
-    <div className="daily-close-hero">
-      <div><p className="eyebrow">CIERRE DE {shortDate(TODAY)}</p><h2>Reporte diario</h2><p>Revisa la operación completa, agrega observaciones y envía una copia permanente del cierre.</p></div>
-      <div className="daily-close-state"><span>ESTADO</span><strong>Pendiente</strong><small>Sin enviar</small></div>
-      <div className="daily-print-meta"><span>Hotel Mis Sueños Holbox</span><span>Preparado por: {role}</span><span>Generado: {longDate(TODAY)} · {hotelTime()}</span></div>
-    </div>
-
-    <div className="daily-close-metrics">
-      <article><span><WalletCards size={14}/>{cashOnly ? 'Entradas en efectivo' : 'Entradas'}</span><strong className="positive">{hasCash ? money(cashIn) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Entrada').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><WalletCards size={14}/>{cashOnly ? 'Salidas en efectivo' : 'Salidas'}</span><strong className="negative">{hasCash ? money(cashOut) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Salida').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><TrendingUp size={14}/>{cashOnly ? 'Neto en efectivo' : 'Neto'}</span><strong>{hasCash ? money(cashIn - cashOut) : '—'}</strong><small>Resultado de caja</small></article>
-      <article><span><UserRound size={14}/>Personal</span><strong>{hasAttendance ? attendance.length : '—'}</strong><small>{hasAttendance ? staffNames.join(', ') || 'Asistencia registrada' : 'Sin asistencia registrada'}</small></article>
-      <article><span><BedDouble size={14}/>Ocupados</span><strong>{hasRooms || hasReservations ? todayOperation?.occupied ?? occupied.length : '—'}</strong><small>{hasReservations ? `${percent(todayOperation?.capacity ? todayOperation.occupied / todayOperation.capacity * 100 : occupied.length / 17 * 100)} ocupación` : 'Sin datos'}</small></article>
-      <article><span><CalendarDays size={14}/>Reservas hoy</span><strong>{hasReservations ? createdToday : '—'}</strong><small>Reservas creadas</small></article>
-      <article><span><X size={14}/>Canceladas hoy</span><strong>—</strong><small>Requiere historial de eventos</small></article>
-      <article><span><TrendingUp size={14}/>ADR / RevPAR</span><strong>{todayOperation ? `${money(todayOperation.adr)} / ${money(todayOperation.revpar)}` : '—'}</strong><small>Ingreso de habitaciones estimado</small></article>
-    </div>
-
-    <div className="daily-owner-summary"><span><TrendingUp size={15}/>LECTURA PARA DIRECCIÓN</span><p>{hasCash || hasReservations || hasAttendance ? <>El cierre registra un neto de <b>{hasCash ? money(cashIn - cashOut) : '—'}</b>, una ocupación actual de <b>{hasReservations ? percent(todayOperation?.capacity ? todayOperation.occupied / todayOperation.capacity * 100 : occupied.length / 17 * 100) : '—'}</b> y una ocupación promedio prevista de <b>{hasReservations ? percent(averageForecastOccupancy) : '—'}</b> para los próximos siete días.</> : <>La lectura ejecutiva aparecerá automáticamente cuando existan movimientos, reservas y asistencia del día.</>}</p></div>
-
-    <div className="daily-close-grid">
-      <article className="panel daily-forecast">
-        <header><div><span>PRONÓSTICO</span><h2>Cómo se ven los siguientes 7 días</h2></div><span className="data-state">ESTIMACIÓN</span></header>
-        <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Ocupación</th><th>Llegadas</th><th>Salidas</th><th>ADR</th><th>RevPAR</th></tr></thead><tbody>{forecast.map(day => <tr key={day.date}><td><b>{shortDate(day.date)}</b><small>{longDate(day.date).split(',')[0]}</small></td><td>{day.capacity ? `${day.occupied}/${day.capacity} · ${percent(day.occupied / day.capacity * 100, 0)}` : '—'}</td><td>{hasReservations ? day.arrivals : '—'}</td><td>{hasReservations ? day.departures : '—'}</td><td>{day.adr != null && day.occupied ? money(day.adr) : '—'}</td><td>{day.revpar != null && day.occupied ? money(day.revpar) : '—'}</td></tr>)}</tbody></table></div>
-      </article>
-
-      <aside className="panel daily-send-panel">
-        <header><div><span>ENTREGA</span><h2>Preparar y enviar</h2></div><Mail size={17}/></header>
-        <div className="daily-recipient"><span>DESTINATARIO PRINCIPAL</span><strong>newrduenas14@gmail.com</strong><small>Configurado para todos los cierres diarios</small></div>
-        <label><span>Observaciones del día</span><textarea value={notes} onChange={event => setNotes(event.target.value)} placeholder="Pendientes, incidencias o información importante…"/></label>
-        <div className="daily-print-notes"><span>OBSERVACIONES DEL DÍA</span><p>{notes.trim() || 'Sin observaciones.'}</p></div>
-        <div className="daily-send-actions"><button onClick={downloadPdf}><Download size={14}/>Guardar como PDF</button><button className="primary-action" disabled={!canSend} onClick={sendUnavailable}><Send size={14}/>Enviar cierre diario</button></div>
-        <p><CheckCircle2 size={13}/>El reporte quedará registrado con usuario, fecha, hora y versión.</p>
-      </aside>
-    </div>
-
-    <article className="panel daily-close-history"><header><div><span>HISTORIAL</span><h2>Cierres enviados</h2></div><button onClick={() => onNotify('El historial aparecerá al conectar REPORTES_DIARIOS')}>Ver todos</button></header><div className="daily-history-empty"><FileText size={25}/><b>Todavía no hay reportes enviados</b><span>Los cierres aparecerán aquí después de conectar Apps Script.</span></div></article>
-  </section>
 }
 
 function TodayView({ date, isLive, metrics, arrivals, departures, stays, priorities, canConfirm, onPriority }: { date: string; isLive: boolean; metrics: OperationMetric[]; arrivals: Reservation[]; departures: Reservation[]; stays: Reservation[]; priorities: PriorityItem[]; canConfirm:boolean; onPriority: (item: PriorityItem) => void }) {

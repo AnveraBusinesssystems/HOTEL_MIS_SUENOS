@@ -720,7 +720,7 @@ function App() {
       {active === 'Operación diaria' && <OperationsView
         role={role} canWrite={hotelService.operationCanWrite && operationReady && !operationLoading} reservations={data.reservations} rooms={data.roomStates} tasks={data.operationTasks}
         days={data.operationDays} tours={data.tours} cashMovements={data.cashMovements}
-        staff={data.staff} staffTimeEntries={data.staffTimeEntries} dailyOperation={data.dailyOperation}
+        dailyOperation={data.dailyOperation}
         onReservationsChange={updateReservations} onRoomsChange={updateRooms} onTasksChange={updateTasks}
         onDaysChange={updateOperationDays} onPersistReservation={persistReservation} onOperationEvent={recordOperationEvent} onToursChange={updateTours}
         onCashMovementsChange={updateCashMovements} onTourPayment={recordTourPayment}
