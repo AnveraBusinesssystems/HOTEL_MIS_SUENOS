@@ -57,8 +57,8 @@ export function SummaryView({ data, role, onOpenRms, onOpenCashflow }: SummaryPr
     { id: 'occupancy', label: 'Ocupación', value: currentMetrics.occupancy, previous: previousMetrics?.occupancy ?? null, format: 'percent', comparisonMode: 'points', helper: 'Noches vendidas / disponibles.' },
     { id: 'adr', label: 'ADR', value: currentMetrics.adr, previous: previousMetrics?.adr ?? null, format: 'mxn', helper: 'Precio promedio por noche vendida.' },
     { id: 'revpar', label: 'RevPAR', value: currentMetrics.revpar, previous: previousMetrics?.revpar ?? null, format: 'mxn', helper: 'Ingreso por habitación disponible.' },
-    { id: 'costs', label: 'Costos', value: current.costs, previous: previous?.costsAvailable ? previous.costs : null, format: 'mxn', helper: 'Gastos registrados en el periodo.', available: current.costsAvailable === true },
-    { id: 'result', label: 'Resultado operativo', value: currentMetrics.operatingResult, previous: previous?.costsAvailable ? previousMetrics?.operatingResult ?? null : null, format: 'mxn', helper: 'Ingresos menos costos.', available: current.costsAvailable === true },
+    { id: 'costs', label: 'Gastos registrados', value: current.costs, previous: previous?.costsAvailable ? previous.costs : null, format: 'mxn', helper: 'Gastos registrados en el periodo.', available: current.costsAvailable === true },
+    { id: 'result', label: 'Hospedaje menos gastos', value: currentMetrics.operatingResult, previous: previous?.costsAvailable ? previousMetrics?.operatingResult ?? null : null, format: 'mxn', helper: 'Ingreso de habitaciones en libros menos gastos registrados; no es utilidad contable.', available: current.costsAvailable === true },
   ]
   const nextSeven = data.rateDays.slice(0, 7)
   const occupied = nextSeven.reduce((sum, day) => sum + day.occupied, 0)
@@ -73,6 +73,7 @@ export function SummaryView({ data, role, onOpenRms, onOpenCashflow }: SummaryPr
 
     <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)} onRevenueClick={role === 'Dueño' && onOpenCashflow ? () => onOpenCashflow(current.key) : undefined}/>
 
+    {financialAccess && <p className="data-state">Gastos registrados en Caja, todos los métodos. Excluye anulaciones, retiros y reembolsos. El resultado es parcial: no incluye gastos pendientes ni ajustes de impuestos y comisiones no registrados.</p>}
     <section className="decision-panel">
       <header><div><span>DECISIONES PRIORITARIAS</span><h2>Oportunidades con mayor impacto</h2></div><button onClick={() => onOpenRms()}>Abrir centro RMS <ArrowRight size={14}/></button></header>
       <div className="decision-grid">{data.alerts.slice(0, 3).map(alert => <button className="decision-card" key={alert.id} onClick={() => onOpenRms(alert.recommendationId)}>
