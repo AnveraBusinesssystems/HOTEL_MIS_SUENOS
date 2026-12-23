@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {reservationAction,cashAction,makeCash} from '../server/cash-operations.mjs'
+import {reservationAction,cashAction,makeCash,cashForPrincipal} from '../server/cash-operations.mjs'
 import {HMS_TABLES,HMS_CONFIG_RANGES} from '../server/hms-schema.mjs'
 import cashHandler from '../api/cash.js'
+import {sessionCookie,principalForPassword} from '../server/site-auth.mjs'
 import reservationsHandler from '../api/reservations.js'
 const now=new Date('2026-12-20T17:00:00Z'),day=(Date.UTC(2026,11,20)-Date.UTC(1899,11,30))/86400000
 const principal={id:'USR-OWNER'},mid='HMS-PAGO-00000000-0000-4000-8000-000000000000',cashId=mid.replace('PAGO','CASH')
@@ -98,4 +99,41 @@ test('each independent category stores and returns its intended label',async()=>
  const categories=['Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Salarios','Servicios']
  for(const category of categories){const tx=fake();await cashAction(tx,{...move,movement:{...move.movement,category}},principal,now);const item=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[0];assert.equal(item.category,category);assert.equal(item.type,'Salida')}
  const tx=fake();await assert.rejects(cashAction(tx,{...move,movement:{...move.movement,category:'Reembolso'}},principal,now),/origen/)
+})
+
+test('manager can register card movement but only sees or annuls cash; owner retains full ledger',async()=>{
+ const tx=fake(),manager={id:'USR-MANAGER',role:'Gerencia'}
+ const bankId=cashId.replace(/0000$/,'0001')
+ await cashAction(tx,move,manager,now)
+ await cashAction(tx,{...move,movementId:bankId,movement:{...move.movement,paymentMethod:'Tarjeta'}},manager,now)
+ const full=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now)
+ assert.deepEqual(cashForPrincipal(full,manager).cashMovements.map(x=>x.id),[cashId])
+ assert.equal(cashForPrincipal(full,{...principal,role:'Dueño'}).cashMovements.length,2)
+ await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:bankId,reason:'Error'},manager,now),/no encontrado/)
+ await cashAction(tx,{action:'cash.movement.annul',movementId:bankId,reason:'Error'},principal,now)
+ assert.equal(makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[1].status,'Anulado')
+})
+test('GET Caja scopes actual response by signed identity, not query parameters',async()=>{
+ const tx=fake()
+ await cashAction(tx,move,principal,now)
+ await cashAction(tx,{...move,movementId:cashId.replace(/0000$/,'0001'),movement:{...move.movement,paymentMethod:'Tarjeta'}},principal,now)
+ const keys=['GCP_PROJECT_NUMBER','GCP_WORKLOAD_IDENTITY_POOL_ID','GCP_WORKLOAD_IDENTITY_PROVIDER_ID','GCP_SERVICE_ACCOUNT_EMAIL','GOOGLE_SPREADSHEET_ID','HMS_SITE_PASSWORD','HMS_MANAGER_PASSWORD','HMS_SESSION_SECRET']
+ const prior=Object.fromEntries(keys.map(k=>[k,process.env[k]])),originalFetch=globalThis.fetch
+ try{
+  keys.forEach(k=>process.env[k]='test-value')
+  Object.assign(process.env,{HMS_SITE_PASSWORD:'0123',HMS_MANAGER_PASSWORD:'4567',HMS_SESSION_SECRET:'test-session-secret-not-for-production'})
+  globalThis.fetch=async(url)=>{
+   const u=new URL(url)
+   const data=u.hostname==='sts.googleapis.com'?{access_token:'stub-sts'}:u.hostname==='iamcredentials.googleapis.com'?{accessToken:'stub-access'}:{valueRanges:[{values:tx.data.MOVIMIENTOS_CAJA},{values:tx.data.CIERRES_CAJA}]}
+   return {ok:true,json:async()=>data}
+  }
+  for(const [pin,count] of [['0123',2],['4567',1]]){
+   const cookie=sessionCookie(Date.now(),principalForPassword(pin)).split(';')[0]
+   const res={setHeader(){},status(n){this.code=n;return this},json(v){this.payload=v;return this}}
+   await cashHandler({method:'GET',headers:{cookie,'x-vercel-oidc-token':'stub'},query:{role:'Dueño'}},res)
+   assert.equal(res.code,200)
+   assert.equal(res.payload.data.cashMovements.length,count)
+   if(count===1)assert.equal(res.payload.data.cashMovements[0].paymentMethod,'Efectivo')
+  }
+ }finally{globalThis.fetch=originalFetch;for(const k of keys){if(prior[k]===undefined)delete process.env[k];else process.env[k]=prior[k]}}
 })

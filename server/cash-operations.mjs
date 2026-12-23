@@ -118,7 +118,11 @@ export function makeCash(ledger,closures,now=new Date()){
  }
  return {cashMovements,cashDays,generatedAt:now.toISOString()}
 }
-export async function readCash(req){const [ledger,closures]=await readSheets(req,[tableRange(M),tableRange(C)]);validateHeader(M,ledger[0]);validateHeader(C,closures[0]);return makeCash(ledger,closures)}
+// Gerencia can record any valid payment method, but only sees the cash ledger.
+export function cashForPrincipal(snapshot,principal){
+ return principal?.role==='Gerencia'?{...snapshot,cashMovements:snapshot.cashMovements.filter(m=>m.paymentMethod==='Efectivo')}:snapshot
+}
+export async function readCash(req,principal){const [ledger,closures]=await readSheets(req,[tableRange(M),tableRange(C)]);validateHeader(M,ledger[0]);validateHeader(C,closures[0]);return cashForPrincipal(makeCash(ledger,closures),principal)}
 export async function cashAction(tx,request,principal,now=new Date()){
  const ledger=await tx.readTable(M),closures=await tx.readTable(C),{day:today,stamp}=clock(now)
  makeCash(ledger,closures,now)
@@ -135,7 +139,7 @@ export async function cashAction(tx,request,principal,now=new Date()){
  }
  if(request.action==='cash.movement.annul'){
   const mid=str(request.movementId,200),reason=str(request.reason),found=unique(ledger,r=>r[0]===mid)
-  requireThat(found,'Movimiento no encontrado.')
+  requireThat(found&&(principal?.role!=='Gerencia'||found.r[7]==='Efectivo'),'Movimiento no encontrado.')
   const r=found.r;requireThat(!r[9]&&!r[10]&&!r[11]&&independent.includes(category(r))&&r[20]==='Manual','Anula desde el módulo de origen.')
   if(r[13]==='Cancelado')return {movementId:mid,duplicate:true}
   requireThat(r[13]==='Activo','Estado de movimiento inválido.');openDay(closures,r[2])

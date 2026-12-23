@@ -35,6 +35,24 @@ test('Caja renders entry and expense buttons enabled without an initial read, bu
   const closed=render({readReady:true,days:[{date:date.year+'-'+date.month+'-'+date.day,openingCash:0,closed:true}]})
   assert.match(newButton(closed,'expense'),/disabled/)
   assert.match(newButton(closed,'income'),/disabled/)
+  const today=date.year+'-'+date.month+'-'+date.day
+  const movement=(id,type,paymentMethod,amount,description,category)=>({id,date:today,time:'12:00',type,paymentMethod,amount,description,category,area:'Administración',createdBy:'Cuenta principal',status:'Registrado'})
+  const movements=[
+   movement('CASH-1','Entrada','Efectivo',1000,'Entrada efectivo','Otro ingreso'),
+   movement('CASH-2','Salida','Efectivo',200,'Gasto efectivo','Agua'),
+   movement('BANK-1','Entrada','Tarjeta',9000,'Entrada tarjeta','Otro ingreso'),
+   movement('BANK-2','Salida','Transferencia',700,'Gasto transferencia','Comisiones'),
+   movement('UNASSIGNED','Salida','Sin registro',50,'Gasto desconocido','Luz'),
+  ]
+  const owner=render({readReady:true,readError:'',movements})
+  assert.match(owner,/<td>Banco<\/td>/);assert.match(owner,/<td>Combinado<\/td>/)
+  assert.match(owner,/10,000/);assert.match(owner,/Entrada tarjeta/)
+  const manager=render({role:'Gerencia',readReady:true,readError:'',movements})
+  assert.match(manager,/Resumen de efectivo/)
+  assert.match(manager,/1,000/);assert.match(manager,/800/)
+  assert.match(manager,/Gasto efectivo/)
+  assert.doesNotMatch(manager,/Banco|Combinado|Entrada tarjeta|Gasto transferencia|Gasto desconocido|10,000|9,000|Comisiones/)
+  assert.doesNotMatch(newButton(manager,'income'),/disabled/)
   const unavailable=render({canWrite:false})
   assert.match(newButton(unavailable,'expense'),/disabled/)
  }finally{await vite.close()}

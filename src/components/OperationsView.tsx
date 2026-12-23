@@ -231,7 +231,9 @@ function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staff
   onNotify: (message: string) => void
 }) {
   const [notes, setNotes] = useState('')
-  const activeCash = cashMovements.filter(item => item.date === TODAY && item.status !== 'Anulado')
+  const cashOnly = role === 'Gerencia'
+  const visibleCash = cashOnly ? cashMovements.filter(item => item.paymentMethod === 'Efectivo') : cashMovements
+  const activeCash = visibleCash.filter(item => item.date === TODAY && item.status !== 'Anulado')
   const cashIn = activeCash.filter(item => item.type === 'Entrada').reduce((sum, item) => sum + item.amount, 0)
   const cashOut = activeCash.filter(item => item.type === 'Salida').reduce((sum, item) => sum + item.amount, 0)
   const occupied = reservations.filter(item => occupiedOn(item, TODAY))
@@ -241,7 +243,7 @@ function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staff
   const staffNames = attendance.map(entry => staff.find(employee => employee.id === entry.employeeId)?.name).filter(Boolean)
   const hasReservations = reservations.length > 0 || dailyOperation.length > 0
   const hasRooms = rooms.length > 0
-  const hasCash = cashMovements.length > 0
+  const hasCash = visibleCash.length > 0
   const hasAttendance = staffTimeEntries.length > 0
   const canSend = ['Dueño', 'Gerencia', 'Administración', 'Recepción'].includes(role)
   const forecast = Array.from({ length: 7 }, (_, index) => {
@@ -276,9 +278,9 @@ function DailyCloseView({ role, reservations, rooms, cashMovements, staff, staff
     </div>
 
     <div className="daily-close-metrics">
-      <article><span><WalletCards size={14}/>Entradas</span><strong className="positive">{hasCash ? money(cashIn) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Entrada').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><WalletCards size={14}/>Salidas</span><strong className="negative">{hasCash ? money(cashOut) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Salida').length} movimientos` : 'Sin datos'}</small></article>
-      <article><span><TrendingUp size={14}/>Neto</span><strong>{hasCash ? money(cashIn - cashOut) : '—'}</strong><small>Resultado de caja</small></article>
+      <article><span><WalletCards size={14}/>{cashOnly ? 'Entradas en efectivo' : 'Entradas'}</span><strong className="positive">{hasCash ? money(cashIn) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Entrada').length} movimientos` : 'Sin datos'}</small></article>
+      <article><span><WalletCards size={14}/>{cashOnly ? 'Salidas en efectivo' : 'Salidas'}</span><strong className="negative">{hasCash ? money(cashOut) : '—'}</strong><small>{hasCash ? `${activeCash.filter(item => item.type === 'Salida').length} movimientos` : 'Sin datos'}</small></article>
+      <article><span><TrendingUp size={14}/>{cashOnly ? 'Neto en efectivo' : 'Neto'}</span><strong>{hasCash ? money(cashIn - cashOut) : '—'}</strong><small>Resultado de caja</small></article>
       <article><span><UserRound size={14}/>Personal</span><strong>{hasAttendance ? attendance.length : '—'}</strong><small>{hasAttendance ? staffNames.join(', ') || 'Asistencia registrada' : 'Sin asistencia registrada'}</small></article>
       <article><span><BedDouble size={14}/>Ocupados</span><strong>{hasRooms || hasReservations ? todayOperation?.occupied ?? occupied.length : '—'}</strong><small>{hasReservations ? `${percent(todayOperation?.capacity ? todayOperation.occupied / todayOperation.capacity * 100 : occupied.length / 17 * 100)} ocupación` : 'Sin datos'}</small></article>
       <article><span><CalendarDays size={14}/>Reservas hoy</span><strong>{hasReservations ? createdToday : '—'}</strong><small>Reservas creadas</small></article>

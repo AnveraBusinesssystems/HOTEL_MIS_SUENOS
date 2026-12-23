@@ -11,7 +11,7 @@ export function operationalHandler({read,write,actions,authorize}){
   const body=req.body
   if(req.method==='POST'&&(!body||typeof body!=='object'||Array.isArray(body)||!actions.includes(body.action)))return res.status(400).json({ok:false,error:{message:'Acción no permitida.'}})
   try{
-   const data=req.method==='GET'?await read(req):await withHmsWrite(req,tx=>write(tx,body,principal))
+   const data=req.method==='GET'?await read(req,principal):await withHmsWrite(req,tx=>write(tx,body,principal))
    return res.status(200).json({ok:true,data})
   }catch(e){
    if(e?.domain)return res.status(409).json({ok:false,error:{message:e.message}})
