@@ -71,6 +71,7 @@ test('errors or header changes release the lock without writing cells',async()=>
 function response(){return {statusCode:0,payload:null,setHeader(){},status(n){this.statusCode=n;return this},json(value){this.payload=value;return this}}}
 test('owner identity is server-verified and write access rejects anonymous/cross-origin requests',async()=>{
  const old=process.env.HMS_SITE_PASSWORD;process.env.HMS_SITE_PASSWORD='test-only-password'
+ process.env.HMS_SESSION_SECRET='test-only-session-secret-not-production'
  try{
   const cookie=sessionCookie().split(';')[0],headers={cookie,host:'hotel.example',origin:'https://hotel.example','sec-fetch-site':'same-origin'}
   assert.equal(sessionPrincipal({headers}).role,'Dueño')

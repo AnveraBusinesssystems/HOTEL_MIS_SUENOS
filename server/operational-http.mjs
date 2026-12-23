@@ -1,11 +1,12 @@
 import {sessionPrincipal,sameOriginMutation} from './site-auth.mjs'
 import {withHmsWrite} from './hms-data.mjs'
-export function operationalHandler({read,write,actions}){
+export function operationalHandler({read,write,actions,authorize}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store')
   if(!['GET','POST'].includes(req.method)){res.setHeader('Allow','GET, POST');return res.status(405).json({ok:false,error:{message:'Método no permitido.'}})}
   const principal=sessionPrincipal(req)
   if(!principal)return res.status(401).json({ok:false,error:{message:'Sesión no válida. Vuelve a iniciar sesión.'}})
+  if(authorize&&!authorize(principal))return res.status(403).json({ok:false,error:{message:'Acceso no autorizado.'}})
   if(req.method==='POST'&&!sameOriginMutation(req))return res.status(403).json({ok:false,error:{message:'Origen no autorizado.'}})
   const body=req.body
   if(req.method==='POST'&&(!body||typeof body!=='object'||Array.isArray(body)||!actions.includes(body.action)))return res.status(400).json({ok:false,error:{message:'Acción no permitida.'}})

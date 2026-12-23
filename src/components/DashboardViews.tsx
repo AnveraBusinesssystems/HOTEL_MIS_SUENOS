@@ -71,7 +71,7 @@ export function SummaryView({ data, role, onOpenRms, onOpenCashflow }: SummaryPr
       <div className="status-strip"><span><i className="dot good"/> Próximos 7 días</span><strong>{number(forwardOccupancy)}%</strong><small>{occupied} de {capacity} noches ocupadas</small></div>
     </section>
 
-    <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)} onRevenueClick={financialAccess && onOpenCashflow ? () => onOpenCashflow(current.key) : undefined}/>
+    <KpiCards kpis={financialAccess ? executiveKpis : executiveKpis.slice(0, 4)} onRevenueClick={role === 'Dueño' && onOpenCashflow ? () => onOpenCashflow(current.key) : undefined}/>
 
     <section className="decision-panel">
       <header><div><span>DECISIONES PRIORITARIAS</span><h2>Oportunidades con mayor impacto</h2></div><button onClick={() => onOpenRms()}>Abrir centro RMS <ArrowRight size={14}/></button></header>

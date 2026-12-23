@@ -101,6 +101,7 @@ function App() {
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null)
   const [sessionChecking, setSessionChecking] = useState(hasRecentActivity)
   const role = sessionUser?.role ?? 'Dueño'
+  const canViewCashflow = sessionUser?.role === 'Dueño'
   useEffect(() => {
     if (!hasRecentActivity()) { setSessionChecking(false); return }
     let mounted = true
@@ -463,6 +464,7 @@ function App() {
       localStorage.removeItem(AUTH_STORAGE_KEY)
       localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY)
       setNotificationsOpen(false)
+      setCashflowPeriod(null)
       setMobileNavOpen(false)
       setData(null)
       setIndicatorsLoaded(false)
@@ -685,8 +687,8 @@ function App() {
 
       <div className="system-demo-banner" role="status"><strong>{summaryConnection === 'connected' ? 'DATOS AGREGADOS EN VIVO' : summaryConnection === 'checking' ? 'VERIFICANDO CONEXIÓN' : summaryConnection === 'failed' ? 'ERROR DE CONEXIÓN' : 'MODO SIN CONEXIÓN'}</strong><span>{summaryConnection === 'connected' ? 'Resumen, Indicadores, RMS, Reservas y Caja consultan HMS_IW vía Vercel. Los módulos pendientes siguen en migración.' : summaryConnection === 'failed' ? 'El resumen no respondió correctamente. ' + (summaryError || 'Comprueba la configuración del servidor Vercel.') : summaryConnection === 'checking' ? 'Solicitando datos de Resumen a Google Sheets.' : 'El endpoint de Resumen no está disponible.'}</span></div>
 
-      {active === 'Resumen' && cashflowPeriod && ['Dueño','Gerencia','Administración'].includes(role) && <CashflowView period={cashflowPeriod} onBack={() => setCashflowPeriod(null)}/>}
-      {active === 'Resumen' && !cashflowPeriod && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms} onOpenCashflow={setCashflowPeriod}/></>}
+      {active === 'Resumen' && cashflowPeriod && canViewCashflow && <CashflowView period={cashflowPeriod} onBack={() => setCashflowPeriod(null)}/>}
+      {active === 'Resumen' && (!cashflowPeriod || !canViewCashflow) && <><section className="system-demo-banner" aria-busy={syncing} style={{flexWrap:'wrap',gap:'12px'}}><button className="icon-button" style={{width:'auto',padding:'8px 12px',display:'inline-flex',gap:'8px',alignItems:'center'}} disabled={syncing} onClick={() => void syncDatabase()}><RefreshCw size={16}/>{syncing ? 'Actualizando base de datos…' : 'Actualizar base de datos'}</button><span>Última actualización Cloudbeds: {lastSync ? new Intl.DateTimeFormat('es-MX',{timeZone:'America/Cancun',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(lastSync)) : 'Sin sincronización registrada'}</span><span role="status">{syncMessage}</span></section><SummaryView data={data} role={role} onOpenRms={openRms} onOpenCashflow={canViewCashflow ? setCashflowPeriod : undefined}/></>}
       {active === 'Indicadores' && indicatorsError && <div className="system-demo-banner" role="alert">{indicatorsError} · Usa Actualizar para reintentar.</div>}
       {active === 'Indicadores' && <IndicatorsView data={data} role={role}/>}
       {active === 'RMS / Tarifas' && rmsError && <div className="system-demo-banner" role="alert">{rmsError} · Usa Actualizar para reintentar.</div>}
@@ -759,7 +761,7 @@ function LoginScreen({ onLogin }: { onLogin: (principal: SessionUser) => void })
   }
   return <div className="login-shell">
     <section className="login-brand-panel"><div className="login-monogram">MS</div><small className="login-version">BUILD 1.17.0</small><p>ISLA HOLBOX · QUINTANA ROO</p><h1>Hotel Mis Sueños</h1><span>Sistema interno de operación y revenue management</span><div className="login-property-line"><b>17</b><small>habitaciones</small></div></section>
-    <section className="login-form-panel"><form className="login-form" onSubmit={submit}><p className="eyebrow">ACCESO INTERNO</p><h2>Bienvenido</h2><p className="login-copy">Ingresa la clave temporal para acceder al panel administrativo.</p><label htmlFor="password">Contraseña</label><input id="password" autoFocus type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Contraseña"/>{error && <div className="login-error">{error}</div>}<button type="submit" disabled={submitting}>{submitting ? "Conectando…" : "Entrar al sistema"}</button><small className="demo-note">Acceso interno · Permisos por usuario pendientes</small></form></section>
+    <section className="login-form-panel"><form className="login-form" onSubmit={submit}><p className="eyebrow">ACCESO INTERNO</p><h2>Bienvenido</h2><p className="login-copy">Ingresa la clave temporal para acceder al panel administrativo.</p><label htmlFor="password">Contraseña</label><input id="password" autoFocus type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Contraseña"/>{error && <div className="login-error">{error}</div>}<button type="submit" disabled={submitting}>{submitting ? "Conectando…" : "Entrar al sistema"}</button><small className="demo-note">Acceso interno · Acceso según perfil</small></form></section>
   </div>
 }
 

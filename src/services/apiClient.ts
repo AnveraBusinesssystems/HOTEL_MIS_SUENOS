@@ -7,7 +7,7 @@ type ApiEnvelope<T> = { ok: boolean; data?: T; error?: string | { code?: string;
 type Query = Record<string, string | boolean | number>
 type Options = { method?: 'GET' | 'POST' | 'DELETE'; query?: Query; body?: Record<string, unknown>; signal?: AbortSignal; timeoutMs?: number }
 
-export type SitePrincipal = { id: string; name: string; role: 'Dueño' }
+export type SitePrincipal = { id: string; name: string; role: 'Dueño' | 'Gerencia' }
 
 async function request<T>(path: ApiPath, options: Options = {}): Promise<ApiEnvelope<T>> {
   const query = new URLSearchParams()
@@ -56,7 +56,7 @@ export const apiClient = {
   },
   async session(): Promise<SitePrincipal> {
     const principal = await get<SitePrincipal>('/api/session')
-    if (principal?.role !== 'Dueño' || typeof principal.id !== 'string' || typeof principal.name !== 'string')
+    if ((principal?.role !== 'Dueño' && principal?.role !== 'Gerencia') || typeof principal.id !== 'string' || typeof principal.name !== 'string')
       throw Error('Identidad del servidor inválida.')
     return principal
   },

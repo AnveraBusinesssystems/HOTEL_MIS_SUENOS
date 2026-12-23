@@ -1,11 +1,13 @@
 import {tableRange} from '../server/hms-schema.mjs'
-import {hasSession} from '../server/site-auth.mjs'
+import {sessionPrincipal,canViewCashflow} from '../server/site-auth.mjs'
 import {readSheets} from '../server/google-sheets.mjs'
 import {makeCashflow} from '../server/cashflow-data.mjs'
 export default async function handler(req,res){
  res.setHeader('Cache-Control','private, no-store')
  if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).json({ok:false,error:{message:'Método no permitido'}})}
- if(!hasSession(req))return res.status(401).json({ok:false,error:{message:'Sesión no válida.'}})
+ const principal=sessionPrincipal(req)
+ if(!principal)return res.status(401).json({ok:false,error:{message:'Sesión no válida.'}})
+ if(!canViewCashflow(principal))return res.status(403).json({ok:false,error:{message:'Acceso no autorizado a Cashflow.'}})
  const period=typeof req.query?.period==='string'?req.query.period:''
  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period))return res.status(400).json({ok:false,error:{message:'Periodo inválido'}})
  try{

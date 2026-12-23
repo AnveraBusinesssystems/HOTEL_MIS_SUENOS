@@ -15,6 +15,6 @@ npm test
 npm run build
 ```
 
-La configuración de GCP, Cloudbeds y la contraseña de la cuenta principal se mantiene en las variables privadas de Vercel. No poner secretos en variables VITE_*.
+La configuración de GCP, Cloudbeds y los accesos se mantienen en variables privadas de Vercel. No poner secretos en variables VITE_*. La clave de la cuenta principal es `HMS_SITE_PASSWORD`, la de Gerencia (sin Cashflow ni Pronóstico) es `HMS_MANAGER_PASSWORD` y `HMS_SESSION_SECRET` firma las sesiones (mínimo 32 caracteres aleatorios).
 
 Consulta [Fase 1 — infraestructura HMS_IW](docs/HMS_PHASE1.md) para conocer las reglas del backend y las siguientes etapas. Los documentos de auditoría de noviembre de 2026 se conservan como historial, no como estado actual del despliegue.

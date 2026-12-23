@@ -8,7 +8,7 @@ test('Caja renders entry and expense buttons enabled without an initial read, bu
  const vite=await createServer({configFile:false,optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true,hmr:false},appType:'custom'})
  try{
   const {CashView,MovementDialog,expenseCategories}=await vite.ssrLoadModule('/src/components/CashView.tsx')
-  assert.deepEqual(expenseCategories,['Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Reembolso','Salarios','Servicios'])
+  assert.deepEqual(expenseCategories,['Agua','Cocina','Comisiones','Gasto externo','Lavandería','Luz','Mantenimiento','Otro gasto','Reembolso','Restaurante','Salarios','Servicios'])
   assert.deepEqual(expenseCategories,[...expenseCategories].sort((a,b)=>a.localeCompare(b,'es')))
   const draft={type:'Salida',amount:'50',paymentMethod:'Efectivo',category:'Reembolso',description:'Refund',reservationId:'CB|1',confirmedRefund:false,purchaseRequestId:'',supplier:'',place:'',purchaseItems:[]}
   const reservation={subReservationId:'CB|1',id:'1',guestName:'Huésped',checkIn:'2026-12-19',checkOut:'2026-12-20',total:100,paid:100}

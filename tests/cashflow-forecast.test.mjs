@@ -88,6 +88,7 @@ test('client accumulation honors 30/60 days, anchors actual cash and counts toda
 function response(){return {statusCode:0,payload:null,setHeader(){},status(n){this.statusCode=n;return this},json(value){this.payload=value;return this}}}
 test('API rejects anonymous and cross-origin mutation requests and stages only permitted actions',async()=>{
  const previous=process.env.HMS_SITE_PASSWORD;process.env.HMS_SITE_PASSWORD='test-only'
+ process.env.HMS_SESSION_SECRET='test-only-session-secret-not-production'
  try{
   const headers={cookie:sessionCookie().split(';')[0],host:'hotel.example',origin:'https://hotel.example','sec-fetch-site':'same-origin'}
   let r=response();await handler({method:'GET',headers:{}},r);assert.equal(r.statusCode,401)
