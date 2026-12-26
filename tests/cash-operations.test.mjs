@@ -55,12 +55,32 @@ test('cash creation, close, and retry are consistent, closed day cannot mutate',
  await assert.rejects(reservationAction(tx,payment,principal,now),/cerrado/)
  await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:cashId,reason:'Error'},principal,now),/cerrado/)
 })
-test('annuls independent movement only and keeps audit trail',async()=>{
+test('annuls independent movement and latest linked payment atomically, preserving audit trail',async()=>{
  const tx=fake();await cashAction(tx,move,principal,now)
  await cashAction(tx,{action:'cash.movement.annul',movementId:cashId,reason:'Error de captura'},principal,now)
  const item=makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[0];assert.equal(item.status,'Anulado')
  await reservationAction(tx,payment,principal,now)
- await assert.rejects(cashAction(tx,{action:'cash.movement.annul',movementId:mid,reason:'Error'},principal,now),/origen/)
+ const result=await cashAction(tx,{action:'cash.movement.annul',movementId:mid,reason:'Error'},principal,now)
+ assert.equal(result.reservation.paid,200);assert.equal(result.reservation.sourceBalance,800)
+ assert.equal(tx.row[21],200);assert.equal(tx.row[22],800)
+ assert.equal(tx.commits.at(-1).length,2)
+ assert.equal(makeCash(tx.data.MOVIMIENTOS_CAJA,tx.data.CIERRES_CAJA,now).cashMovements[1].status,'Anulado')
+ const length=tx.commits.length
+ assert.equal((await cashAction(tx,{action:'cash.movement.annul',movementId:mid,reason:'Error'},principal,now)).duplicate,true)
+ assert.equal(tx.commits.length,length)
+})
+test('linked payment annulment rejects stale balances, later records and closed days',async()=>{
+ const annul={action:'cash.movement.annul',movementId:mid,reason:'Error'}
+ const stale=fake();await reservationAction(stale,payment,principal,now)
+ stale.row[21]=510;stale.row[22]=490
+ await assert.rejects(cashAction(stale,annul,principal,now),/saldo cambió/)
+ const later=fake();await reservationAction(later,payment,principal,now)
+ await reservationAction(later,{...payment,paymentId:cashId,amount:10},principal,new Date(now.getTime()+10000))
+ await assert.rejects(cashAction(later,annul,principal,now),/saldo cambió|movimientos posteriores/)
+ const closed=fake();await reservationAction(closed,payment,principal,now)
+ await cashAction(closed,{action:'cash.day.save',date:'2026-12-20',openingCash:0,countedCash:300},principal,now)
+ await cashAction(closed,{action:'cash.day.close',date:'2026-12-20'},principal,now)
+ await assert.rejects(cashAction(closed,annul,principal,now),/cerrado/)
 })
 test('new operational endpoints require session',async()=>{
  for(const handler of [cashHandler,reservationsHandler]){
