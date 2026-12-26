@@ -146,10 +146,24 @@ export async function cashAction(tx,request,principal,now=new Date()){
  if(request.action==='cash.movement.annul'){
   const mid=str(request.movementId,200),reason=str(request.reason),found=unique(ledger,r=>r[0]===mid)
   requireThat(found&&(principal?.role!=='Gerencia'||found.r[2]===today),'Movimiento no encontrado en la fecha operativa.')
-  const r=found.r;requireThat(!r[9]&&!r[10]&&!r[11]&&independent.includes(category(r))&&r[20]==='Manual','Anula desde el módulo de origen.')
-  if(r[13]==='Cancelado')return {movementId:mid,duplicate:true}
+  const r=found.r,cat=category(r)
+  const linkedPayment=Boolean(r[9])&&!r[10]&&!r[11]&&r[3]==='Entrada'&&['Pago de reserva','Anticipo de reserva'].includes(cat)
+  requireThat(r[20]==='Manual'&&(linkedPayment||(!r[9]&&!r[10]&&!r[11]&&independent.includes(cat))),'Anula desde el módulo de origen.')
+  const rows=linkedPayment?await tx.readTable(R):null,res=linkedPayment?reservation(rows,r[9]):null
+  if(r[13]==='Cancelado')return {movementId:mid,duplicate:true,...(res?{reservation:res.data}:{})}
   requireThat(r[13]==='Activo','Estado de movimiento inválido.');openDay(closures,r[2])
-  await tx.commit([{table:M,row:rowIndex(ledger,M,found.i),values:{N:'Cancelado',Q:stamp,R:principal.id,S:stamp,T:reason}}]);return {movementId:mid,duplicate:false}
+  const patches=[{table:M,row:rowIndex(ledger,M,found.i),values:{N:'Cancelado',Q:stamp,R:principal.id,S:stamp,T:reason}}]
+  if(res){
+   const m=metadata(r),amount=cents(r[8]),paid=cents(res.r[21]),total=cents(res.r[20]),balance=cents(res.r[22])
+   requireThat(Number.isSafeInteger(m.paidBefore)&&m.paidBefore>=0&&Number.isSafeInteger(m.paidAfter)&&amount!==null&&m.paidAfter-m.paidBefore===amount,'Pago sin historial verificable; requiere conciliación.')
+   requireThat(paid!==null&&total!==null&&balance!==null&&paid+balance===total&&paid===m.paidAfter,'El saldo cambió desde este pago; requiere conciliación.')
+   requireThat(typeof r[1]==='number'&&!ledger.slice(1).some(other=>other[0]!==mid&&other[9]===r[9]&&other[13]!=='Cancelado'&&(typeof other[1]!=='number'||other[1]>=r[1])),'Existen movimientos posteriores o simultáneos; anula primero el más reciente.')
+   const nextPaid=m.paidBefore,nextBalance=total-nextPaid
+   patches.push({table:R,row:rowIndex(rows,R,res.i),values:{V:nextPaid/100,W:nextBalance/100,Z:stamp}})
+   await tx.commit(patches)
+   return {movementId:mid,duplicate:false,reservation:{...res.data,paid:nextPaid/100,sourceBalance:nextBalance/100,paymentKnown:true}}
+  }
+  await tx.commit(patches);return {movementId:mid,duplicate:false}
  }
  const day=serial(request.date);requireThat(day<=today,'Fecha futura no permitida.');requireThat(principal?.role!=='Gerencia'||day===today,'Gerencia solo puede modificar la Caja de hoy.');const found=dayRow(closures,day),row=found?.r
  if(request.action==='cash.day.save'){

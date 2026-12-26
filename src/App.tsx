@@ -249,7 +249,9 @@ function App() {
   }
 
   const annulCashMovement = async (movementId: string, reason: string) => {
-    await hotelService.annulCashMovement(movementId, reason)
+    const result = await hotelService.annulCashMovement(movementId, reason)
+    const saved = result.reservation
+    if (saved) setData(current => current ? { ...current, reservations: current.reservations.map(row => row.subReservationId === saved.subReservationId ? saved : row) } : current)
     await reloadCashAfterWrite()
     setOperationLoaded(false)
     return true

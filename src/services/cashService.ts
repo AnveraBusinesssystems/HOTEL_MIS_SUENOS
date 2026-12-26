@@ -1,5 +1,5 @@
 import { apiClient } from './apiClient'
-import type { CashDay, CashMovement, CashMovementCategory, CashMovementType, CashPaymentMethod } from '../types'
+import type { CashDay, CashMovement, CashMovementCategory, CashMovementType, CashPaymentMethod, Reservation } from '../types'
 
 export type CashPayload = {
   cashMovements: CashMovement[]
@@ -21,7 +21,7 @@ export const cashService = {
   create: (movement: CashNewMovement, movementId: string) =>
     apiClient.post<{ movementId: string; duplicate: boolean }>('cash.movement.create', { movement, movementId }),
   annul: (movementId: string, reason: string) =>
-    apiClient.post<{ movementId: string; duplicate: boolean }>('cash.movement.annul', { movementId, reason }),
+    apiClient.post<{ movementId: string; duplicate: boolean; reservation?: Reservation }>('cash.movement.annul', { movementId, reason }),
   closeDay: (date: string, note: string, acceptDifference = false) =>
     apiClient.post<{ date: string; closed: boolean; difference?: number }>('cash.day.close', { date, note, acceptDifference }),
   saveDay: (date: string, fields: { openingCash?: number; countedCash?: number }) =>
