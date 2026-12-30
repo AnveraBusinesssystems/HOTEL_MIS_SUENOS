@@ -102,8 +102,8 @@ export function CashflowForecastView({onBack,onActual}:Props){
    <div className="forecast-balance-entry"><div><label htmlFor="forecast-balance">Saldo disponible hoy (opcional)</label><p>Introduce el efectivo y saldo bancario disponibles ahora para calcular cuánto dinero tendrás. Sin este dato, la gráfica muestra solo el flujo neto registrado y proyectado desde hace 30 días.</p></div><div className="forecast-input-wrap"><span>MXN</span><input id="forecast-balance" type="number" step="0.01" placeholder="Saldo real" value={balance} onChange={e=>setBalance(e.target.value)} aria-invalid={!validBalance}/></div></div>
    {!validBalance&&<p className="forecast-warning" role="alert">Saldo inválido. Introduce una cantidad de hasta dos decimales.</p>}
    <div className="cashflow-kpis forecast-kpis">
-    <article><span>{numericBalance!==null&&validBalance?'Saldo disponible hoy':'Neto registrado · 30 días'}</span><strong>{mx(result.todayBalance)}</strong><small>{numericBalance!==null&&validBalance?'Saldo indicado por ti':'Entradas liquidadas menos gastos en Caja'}</small></article>
-    <article><span>Entradas futuras netas</span><strong>{mx(result.receipts)}</strong><small>Reservas y cobros por liquidar</small></article>
+    <article><span>{numericBalance!==null&&validBalance?'Saldo disponible hoy':'Neto estimado · 30 días'}</span><strong>{mx(result.todayBalance)}</strong><small>{numericBalance!==null&&validBalance?'Saldo indicado por ti':'Entradas estimadas tras First Data menos gastos en Caja'}</small></article>
+    <article><span>Entradas futuras netas</span><strong>{mx(result.receipts)}</strong><small>Reservas y cobros por liquidar · First Data 3.77% donde aplique</small></article>
     <article><span>Gastos programados</span><strong>{mx(result.expenses)}</strong><small>Hasta {dateLabel(result.end)}</small></article>
     <article className="cashflow-net"><span>{labelMode} al final</span><strong className={result.endBalance<0?'forecast-negative':''}>{mx(result.endBalance)}</strong><small>{dateLabel(result.end)}</small></article>
    </div>
@@ -130,7 +130,7 @@ export function CashflowForecastView({onBack,onActual}:Props){
    </article>
    <article className="panel forecast-chart">
     <header><div><h2>{labelMode} por fecha</h2><p className="forecast-panel-description">{dateLabel(snapshot.actual[0]?.date??snapshot.today)} – {dateLabel(result.end)}</p></div></header>
-    <div className="forecast-chart-meta"><div><span>Entradas registradas: <b>{mx(result.realIncome)}</b></span><span>Gastos registrados: <b>{mx(result.realExpense)}</b></span></div><div className="forecast-legend"><span><i/> Registrado · 30 días</span><span><i className="forecast-dashed"/> Pronóstico · {horizon} días</span></div></div>
+    <div className="forecast-chart-meta"><div><span>Entradas netas estimadas: <b>{mx(result.realIncome)}</b></span><span>Gastos registrados: <b>{mx(result.realExpense)}</b></span></div><div className="forecast-legend"><span><i/> Registrado · 30 días</span><span><i className="forecast-dashed"/> Pronóstico · {horizon} días</span></div></div>
     <div className="forecast-plot" role="region" aria-label="Línea de saldo registrado y pronosticado por fecha">
      <ResponsiveContainer width="100%" height="100%">
       <LineChart data={result.chart} margin={{top:14,right:18,bottom:8,left:4}}>
@@ -150,7 +150,7 @@ export function CashflowForecastView({onBack,onActual}:Props){
       </LineChart>
      </ResponsiveContainer>
     </div>
-    <p className="forecast-footnote">Los cobros de lunes a jueves se liquidan al día siguiente; los de viernes a domingo, el lunes. Todos los métodos siguen la misma regla, sin festivos. Los gastos reales se descuentan el día registrado. Programa por separado las comisiones e impuestos que aún debas pagar; no son depósitos bancarios confirmados.</p>
+    <p className="forecast-footnote">Los cobros de lunes a jueves se liquidan al día siguiente; los de viernes a domingo, el lunes. Todos los métodos siguen la misma regla, sin festivos. Los gastos reales se descuentan el día registrado. Se estima una comisión First Data del 3.77% sobre pagos de reserva registrados con tarjeta y los cobros pronosticados de Expedia y Agoda. Si la comisión ya se registró como gasto, revisa la conciliación para evitar duplicarla. Programa por separado las comisiones e impuestos que aún debas pagar; no son depósitos bancarios confirmados.</p>
     {(result.excluded>0||snapshot.overdueReceivables>0||snapshot.undatedReservations>0||snapshot.unverifiedMovements>0)&&<p className="forecast-warning">{result.excluded>0&&`${result.excluded} reservas del periodo requieren conciliación y no se incluyen. `}{snapshot.overdueReceivables>0&&`${snapshot.overdueReceivables} reservas de llegadas anteriores tienen cobros estimados pendientes sin fecha futura confirmada. `}{snapshot.undatedReservations>0&&`${snapshot.undatedReservations} reservas sin fecha válida. `}{snapshot.unverifiedMovements>0&&`${snapshot.unverifiedMovements} movimientos de Caja sin estado confirmado excluidos.`}</p>}
    </article>
   </>}

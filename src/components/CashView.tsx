@@ -204,6 +204,15 @@ export function CashView({
     }
   })
 
+  // A separate estimate, never a new ledger expense or a confirmed bank deposit.
+  const firstDataRate = 0.0377
+  const bankProcessorFee = periodActive.filter(item => item.type === 'Entrada' && item.paymentMethod === 'Tarjeta' && item.reservationId).reduce((sum,item) => {
+    const grossCents = Math.round(item.amount * 100)
+    return sum + grossCents - Math.round(grossCents * (10000 - Math.round(firstDataRate * 10000)) / 10000)
+  },0) / 100
+  const bankTotals = methodTotals.find(item => item.method === 'Banco')
+  const bankNetEstimate = bankTotals ? bankTotals.entries - bankTotals.exits - bankProcessorFee : null
+
   const expensesByCategory = useMemo(() => {
     const totals = new Map<CashMovementCategory, number>()
     periodActive.filter(item => item.type === 'Salida').forEach(item => totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount))
@@ -428,6 +437,10 @@ export function CashView({
         {cashOnly ? <article><span>Efectivo esperado</span><strong className={expectedCash !== null && expectedCash < 0 ? 'negative' : 'positive'}>{summaryReady && expectedCash !== null ? money(expectedCash) : '—'}</strong>{!hasOpening && <small>Registra el fondo inicial</small>}</article> : <article><span>Flujo neto</span><strong className={entries-exits>=0?'positive':'negative'}>{summaryReady ? money(entries-exits) : '—'}</strong></article>}
       </section>
       {!cashOnly && <div className="table-scroll"><table className="cash-table" style={{minWidth:0,width:'100%'}}><thead><tr><th>Método</th><th>Entradas</th><th>Gastos</th><th>Neto</th></tr></thead><tbody>{methodTotals.map(m=><tr key={m.method}><td>{m.method}</td><td className="positive">{summaryReady?money(m.entries):'—'}</td><td className="negative">{summaryReady?money(m.exits):'—'}</td><td>{summaryReady?money(m.entries-m.exits):'—'}</td></tr>)}</tbody></table></div>}
+      {!cashOnly && <div style={{marginTop:12}}><section className="cash-summary" style={{gridTemplateColumns:'repeat(2,minmax(0,1fr))'}}>
+        <article><span>Comisión First Data ({(firstDataRate*100).toFixed(2)}%)</span><strong className="negative">{summaryReady?money(bankProcessorFee):'—'}</strong><small>Cobros de reserva con tarjeta</small></article>
+        <article><span>Flujo bancario neto estimado</span><strong>{summaryReady&&bankNetEstimate!==null?money(bankNetEstimate):'—'}</strong><small>Entradas de Banco menos gastos y comisión estimada</small></article>
+      </section><p style={{fontSize:12}}>Estimación del periodo, no saldo bancario conciliado. No considera desfases de liquidación. Si First Data ya se registró como gasto, verifica que no se duplique.</p></div>}
       {(unverifiedMovements.length>0||unknownMethods.length>0)&&<p role="status">{unverifiedMovements.length} movimientos con estado por revisar (excluidos) · {unknownMethods.length} sin método identificado.</p>}
       {!cashOnly && <details style={{marginTop:16}}><summary style={{cursor:'pointer',fontWeight:600}}>Gastos por categoría</summary>{summaryReady ? expensesByCategory.length ? expensesByCategory.map(([category,amount])=><div key={category} style={{display:'grid',gridTemplateColumns:'minmax(90px,1fr) 2fr auto',alignItems:'center',gap:10,marginTop:10}}><span>{category}</span><div style={{background:'#e8e0d4',height:8,borderRadius:4}}><div style={{background:'#758365',height:8,borderRadius:4,width:(exits>0?amount/exits*100:0)+'%'}}/></div><b>{money(amount)}</b></div>) : <p>Sin gastos registrados.</p> : <p>Sin lectura confirmada.</p>}</details>}
     </section>

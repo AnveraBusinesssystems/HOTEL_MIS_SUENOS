@@ -1,7 +1,7 @@
 import {HMS_TABLES,tableRange,validateHeader} from './hms-schema.mjs'
 import {readSheets} from './google-sheets.mjs'
 import {makeCash} from './cash-operations.mjs'
-import {reservationForecastCollection} from './cashflow-data.mjs'
+import {reservationForecastCollection,reservationForecastBankCollection,firstDataNet,FIRST_DATA_RATE} from './cashflow-data.mjs'
 
 const P='CASHFLOW_PRONOSTICO',M='MOVIMIENTOS_CAJA',R='RESERVAS'
 const EPOCH=Date.UTC(1899,11,30),DAY=86400000
@@ -62,7 +62,7 @@ export function makeForecast(reservations,ledger,planRows,now=new Date()){
    if(actualState&&keys.get(String(r[0]))===1&&(reservationForecastCollection(r.slice(6,28))??0)>0)overdueReceivables++
    continue
   }
-  const pending=actualState&&keys.get(String(r[0]))===1&&departure>arrival&&typeof r[8]==='number'&&r[8]>0?reservationForecastCollection(r.slice(6,28)):null
+  const pending=actualState&&keys.get(String(r[0]))===1&&departure>arrival&&typeof r[8]==='number'&&r[8]>0?reservationForecastBankCollection(r.slice(6,28)):null
   if(pending===null){future[i].excluded++;continue}
   {const j=settlementDate(start+i)-start;if(j<60)future[j].receipts+=Math.round(pending*100)}
  }
@@ -72,7 +72,9 @@ export function makeForecast(reservations,ledger,planRows,now=new Date()){
   const i=(serial(m.date)??-1)-(start-29)
   if(i>=actual.length)continue
   if(m.status!=='Registrado'){if(i>=0&&m.status!=='Anulado')unverifiedMovements++;continue}
-  const amount=Math.round(m.amount*100)
+  // Reservation payments are recorded before card fees; leave deposits,
+  // transfers, cash, expenses and the actual ledger unchanged.
+  const amount=Math.round((m.type==='Entrada'&&m.paymentMethod==='Tarjeta'&&m.reservationId?firstDataNet(m.amount):m.amount)*100)
   if(m.type==='Entrada'){
    const j=settlementDate(serial(m.date))-start
    if(j>0&&j<60){future[j].receipts+=amount;pendingSettlement+=amount}
@@ -80,7 +82,7 @@ export function makeForecast(reservations,ledger,planRows,now=new Date()){
   }else if(i>=0)actual[i].expense+=amount
  }
  const {plans,invalid}=readPlans(planRows)
- return {today,pendingSettlement:pendingSettlement/100,actual:actual.map(d=>({...d,income:d.income/100,expense:d.expense/100})),future:future.map(d=>({...d,receipts:d.receipts/100})),plans,invalidPlans:invalid,undatedReservations,overdueReceivables,unverifiedMovements,generatedAt:now.toISOString()}
+ return {today,firstDataRate:FIRST_DATA_RATE,pendingSettlement:pendingSettlement/100,actual:actual.map(d=>({...d,income:d.income/100,expense:d.expense/100})),future:future.map(d=>({...d,receipts:d.receipts/100})),plans,invalidPlans:invalid,undatedReservations,overdueReceivables,unverifiedMovements,generatedAt:now.toISOString()}
 }
 export async function readForecast(req){
  const [reservations,ledger,plans]=await readSheets(req,[tableRange(R,'AB'),tableRange(M),tableRange(P)])
